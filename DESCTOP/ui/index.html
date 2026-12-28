@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>chess_ai</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <div class="app">
+    <main class="stage">
+      <div class="wood">
+        <div class="files files-top" aria-hidden="true"></div>
+        <div class="ranks ranks-left" aria-hidden="true"></div>
+        <div class="board" id="board" role="grid"></div>
+        <div class="ranks ranks-right" aria-hidden="true"></div>
+        <div class="files files-bottom" aria-hidden="true"></div>
+      </div>
+      <button class="verdict" id="verdict" type="button" hidden>
+        <span class="verdict-title" id="verdict-title"></span>
+        <span class="verdict-reason" id="verdict-reason"></span>
+      </button>
+    </main>
+
+    <aside class="panel">
+      <header class="brand">
+        <span class="logo" id="logo" aria-hidden="true"></span>
+        <h1 data-t="title"></h1>
+        <div class="langs" id="langs" role="group" aria-label="Til / Язык / Language"></div>
+      </header>
+
+      <p class="status" id="status" aria-live="polite"><span class="dot" id="status-dot"></span><span id="status-text"></span></p>
+
+      <hr>
+
+      <section class="block">
+        <h2 data-t="eval"></h2>
+        <div class="evalbar"><span class="evalmark" id="eval-mark"></span></div>
+        <p class="big" id="eval-val">—</p>
+      </section>
+
+      <hr>
+
+      <section class="block">
+        <h2 data-t="newGame"></h2>
+        <div class="pair">
+          <button class="pick" type="button" data-color="w" data-t="whites"></button>
+          <button class="pick" type="button" data-color="b" data-t="blacks"></button>
+        </div>
+      </section>
+
+      <footer data-t="footer"></footer>
+    </aside>
+  </div>
+
+  <div class="promo" id="promo" hidden role="dialog"></div>
+</body>
+</html>

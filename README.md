@@ -287,11 +287,11 @@ python tools/run.py sinov --backup ~/chess_zaxira/sinov --hours 1 -- --preset te
 ### Telefon modeli (6 qatlam, 6.6 M parametr), darrov yurish
 
 <table style="text-align: center">
-<tr><th nowrap>Raqib</th><th width="67%">Natija (200 o'yin)</th><th width="33%">Elo farqi</th></tr>
-<tr><td nowrap>Stockfish 1700</td><td width="67%"><b>94.8%</b> (+181 =17 −2)</td><td width="33%">+503</td></tr>
-<tr><td nowrap>Stockfish 2000</td><td width="67%"><b>83.8%</b> (+145 =45 −10)</td><td width="33%">+285</td></tr>
-<tr><td nowrap>Stockfish 2400</td><td width="67%"><b>58.8%</b> (+88 =59 −53)</td><td width="33%">+61</td></tr>
-<tr><td nowrap><b>Stockfish shkalasida kuch</b></td><td width="67%"><b>2391</b> [2333..2448]</td><td width="33%"></td></tr>
+<tr><th nowrap>Raqib</th><th width="27%">Natija (200 o'yin)</th><th width="11%">Elo farqi</th><th width="62%">Ma'nosi</th></tr>
+<tr><td nowrap>Stockfish 1700</td><td width="27%"><b>94.8%</b> (+181 =17 −2)</td><td width="11%">+503</td><td width="62%">200 o'yindan atigi 2 tasini yutqazdi: bu darajadagi raqibdan ancha kuchli</td></tr>
+<tr><td nowrap>Stockfish 2000</td><td width="27%"><b>83.8%</b> (+145 =45 −10)</td><td width="11%">+285</td><td width="62%">Har 10 o'yindan ~8 ochkoni oladi: aniq ustunlik</td></tr>
+<tr><td nowrap>Stockfish 2400</td><td width="27%"><b>58.8%</b> (+88 =59 −53)</td><td width="11%">+61</td><td width="62%">Kuchlar yaqin, lekin model hali ham ustun</td></tr>
+<tr><td nowrap><b>Stockfish shkalasida kuch</b></td><td width="27%"><b>2391</b> [2333..2448]</td><td width="11%"></td><td width="62%">Uchala natijadan hisoblangan kuch, qavs ichida 95% ishonch oralig'i</td></tr>
 </table>
 
 
@@ -391,6 +391,11 @@ MIT, [LICENSE](LICENSE) faylida.
 Ma'lumot manbalari: [Lichess evaluation database](https://database.lichess.org/#evals) (CC0),
 [DeepMind ChessBench / searchless_chess](https://github.com/google-deepmind/searchless_chess) (ixtiyoriy),
 [Stockfish](https://stockfishchess.org/) (GPLv3, faqat o'lchov uchun alohida dastur sifatida chaqiriladi).
+
+Desktop ilovadagi donalar (`DESCTOP/ui/pieces/maestro`): "Maestro" to'plami, muallifi sadsnake1,
+[Lichess](https://github.com/lichess-org/lila) orqali,
+[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) litsenziyasi bilan. Bu fayllarga MIT tegishli emas:
+ularni faqat tijoriy bo'lmagan maqsadda ishlatish mumkin, o'zgartirilgan nusxasi ham shu litsenziyada tarqatiladi.
 
 ---
 
