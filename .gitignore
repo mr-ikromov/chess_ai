@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Rust
+rust_engine/target/
+*.so
+
+# Model va trening natijalari
+checkpoints/
+runs/
+*.pt
+*.onnx
+*.onnx.data
+
+# IDE
+.idea/
+.vscode/

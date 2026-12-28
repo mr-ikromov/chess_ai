@@ -1,0 +1,14 @@
+numpy
+torch
+psutil
+
+maturin
+
+pytest
+python-chess
+
+onnx
+onnxruntime
+onnxscript
+
+tensorboard
