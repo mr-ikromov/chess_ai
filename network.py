@@ -34,14 +34,21 @@ class Attention(nn.Module):
         self.mix = nn.Linear(8 * NUM_SQUARES, n_heads * BASIS)
         self.resid_drop = nn.Dropout(dropout)
 
+    def bias(self, x: torch.Tensor, offsets: torch.Tensor, basis: torch.Tensor) -> torch.Tensor:
+        B, T, _ = x.shape
+        weights = self.mix(F.gelu(self.squeeze(x).flatten(1))).view(B, self.h, BASIS)
+        return (weights @ basis).view(B, self.h, T, T) + self.offset_bias[:, offsets]
+
     def forward(self, x: torch.Tensor, offsets: torch.Tensor, basis: torch.Tensor) -> torch.Tensor:
         B, T, D = x.shape
         q, k, v = self.qkv(x).view(B, T, 3, self.h, self.dh).permute(2, 0, 3, 1, 4)
-        weights = self.mix(F.gelu(self.squeeze(x).flatten(1))).view(B, self.h, BASIS)
-        bias = (weights @ basis).view(B, self.h, T, T) + self.offset_bias[:, offsets]
         if torch.compiler.is_exporting():
+            bias = self.bias(x, offsets, basis)
             y = ((q @ k.transpose(-2, -1)) / math.sqrt(self.dh) + bias).softmax(-1) @ v
         else:
+            with torch.autocast(device_type=x.device.type, enabled=False):
+                bias = self.bias(x.float(), offsets, basis.float())
+                bias = bias - bias.amax(-1, keepdim=True).detach()
             y = F.scaled_dot_product_attention(q, k, v, attn_mask=bias.to(q.dtype), dropout_p=self.dropout if self.training else 0.0)
         return self.resid_drop(self.proj(y.transpose(1, 2).reshape(B, T, D)))
 

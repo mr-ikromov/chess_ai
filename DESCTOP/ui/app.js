@@ -1,10 +1,12 @@
-import { fromFen, toFen, legalMoves, apply, outcome, inCheck, kingSquare, colorOf, sq, fileOf, rankOf, name, uci } from "./chess.js";
-import { t, setLang, getLang, LANGS } from "./i18n.js";
 import { think } from "./ai.js";
-import { pieceImg } from "./pieces.js";
+import { pieceImg, rasterize } from "./pieces.js";
+import { t, setLang, getLang, LANGS } from "./i18n.js";
+import { fromFen, legalMoves, apply, outcome, positionKey, colorOf, sq, fileOf, rankOf, name, uci } from "./chess.js";
 
 const $ = (s) => document.querySelector(s);
 const boardEl = $("#board");
+const SLIDE_MS = 240;
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
 const game = {
   history: [],
@@ -16,7 +18,6 @@ const game = {
   thinking: false,
   token: 0,
   info: null,
-  verdict: false,
   bad: false,
 };
 
@@ -42,7 +43,6 @@ function buildBoard() {
 function renderBoard() {
   const p = pos();
   const last = game.history[game.history.length - 1].move;
-  const checkSq = inCheck(p) ? kingSquare(p, p.turn) : -1;
   const mine = playerTurn() ? new Set(legalMoves(p).map((m) => m.from)) : new Set();
   [...boardEl.children].forEach((el, i) => {
     const s = squareAt(i);
@@ -53,7 +53,6 @@ function renderBoard() {
     if ((fileOf(s) + rankOf(s)) % 2 === 0) el.classList.add("dark");
     if (last && (s === last.from || s === last.to)) el.classList.add("last");
     if (s === game.selected) el.classList.add("selected");
-    if (s === checkSq) el.classList.add("check");
     if (mine.has(s)) el.classList.add("movable");
     if (target) el.classList.add("target", ...(target.captured ? ["capture"] : []));
     if (el.dataset.piece !== (piece || "")) {
@@ -108,7 +107,7 @@ function renderStatus() {
 function renderInfo() {
   const o = game.over;
   const i = game.info;
-  let edge = i ? i.wdl.w - i.wdl.l : 0;
+  let edge = i ? i.edge : 0;
   if (o) edge = o.winner === "w" ? 1 : o.winner === "b" ? -1 : 0;
   $("#eval-mark").style.left = `${((edge + 1) / 2) * 100}%`;
   $("#eval-val").textContent = i || o ? `${edge > 0 ? "+" : edge < 0 ? "−" : ""}${Math.abs(edge).toFixed(2)}` : "—";
@@ -116,14 +115,6 @@ function renderInfo() {
 
 function renderControls() {
   document.querySelectorAll(".pick").forEach((b) => b.classList.toggle("is-active", b.dataset.color === game.player));
-}
-
-function renderVerdict() {
-  const v = $("#verdict");
-  v.hidden = !game.verdict;
-  if (!game.over) return;
-  $("#verdict-title").textContent = resultTitle();
-  $("#verdict-reason").textContent = t(`reasons.${game.over.reason}`);
 }
 
 function renderTexts() {
@@ -137,14 +128,17 @@ function renderTexts() {
   document.title = t("title");
 }
 
-function render() {
-  renderTexts();
-  renderCoords();
+function renderMove() {
   renderBoard();
   renderStatus();
   renderInfo();
+}
+
+function render() {
+  renderTexts();
+  renderCoords();
   renderControls();
-  renderVerdict();
+  renderMove();
 }
 
 function select(s) {
@@ -169,7 +163,7 @@ function slide(m) {
     target.style.zIndex = 5;
     const run = piece.animate(
       [{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px)` }, { transform: "none" }],
-      { duration: 240, easing: "cubic-bezier(0.25, 0.8, 0.3, 1)" },
+      { duration: SLIDE_MS, easing: "cubic-bezier(0.25, 0.8, 0.3, 1)" },
     );
     run.onfinish = run.oncancel = () => { target.style.zIndex = ""; };
   }
@@ -178,13 +172,12 @@ function slide(m) {
 function play(m, animate = true) {
   const next = apply(pos(), m);
   game.history.push({ pos: next, move: m });
-  const key = toFen(next, false);
+  const key = positionKey(next);
   game.seen.set(key, (game.seen.get(key) || 0) + 1);
   game.selected = null;
   game.targets = [];
   game.over = outcome(next, game.seen);
-  if (game.over) setTimeout(() => { game.verdict = true; renderVerdict(); }, 400);
-  render();
+  renderMove();
   if (animate) slide(m);
   if (!game.over && next.turn !== game.player) modelTurn();
 }
@@ -194,10 +187,14 @@ async function modelTurn() {
   game.thinking = true;
   renderStatus();
   renderBoard();
-  const res = await think(pos());
+  const answer = think(game.history[0].pos, game.history.slice(1).map((h) => uci(h.move)), pos()).catch((e) => {
+    console.error(e);
+    return null;
+  });
+  const [res] = await Promise.all([answer, pause(SLIDE_MS + 40)]);
   if (token !== game.token) return;
   game.thinking = false;
-  const m = legalMoves(pos()).find((x) => uci(x) === res.move);
+  const m = res && legalMoves(pos()).find((x) => uci(x) === res.move);
   if (!m) {
     game.bad = true;
     renderStatus();
@@ -306,7 +303,7 @@ function setupPointer() {
 function rebuildSeen() {
   game.seen = new Map();
   for (const h of game.history) {
-    const key = toFen(h.pos, false);
+    const key = positionKey(h.pos);
     game.seen.set(key, (game.seen.get(key) || 0) + 1);
   }
 }
@@ -314,14 +311,13 @@ function rebuildSeen() {
 function newGame(color) {
   game.token++;
   game.player = color;
-  game.history = [{ pos: fromFen(new URLSearchParams(location.search).get("fen") || undefined), move: null }];
+  game.history = [{ pos: fromFen(), move: null }];
   game.over = null;
   game.thinking = false;
   game.bad = false;
   game.selected = null;
   game.targets = [];
   game.info = null;
-  game.verdict = false;
   $("#promo").hidden = true;
   rebuildSeen();
   render();
@@ -338,15 +334,9 @@ function setupControls() {
     render();
   });
   document.querySelectorAll(".pick").forEach((b) => b.addEventListener("click", () => newGame(b.dataset.color)));
-  $("#verdict").addEventListener("click", () => {
-    game.verdict = false;
-    renderVerdict();
-  });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     $("#promo").hidden = true;
-    game.verdict = false;
-    renderVerdict();
     select(null);
   });
   document.addEventListener("pointerdown", (e) => {
@@ -362,4 +352,5 @@ setLang(getLang());
 buildBoard();
 setupPointer();
 setupControls();
+new ResizeObserver(() => rasterize(boardEl.clientWidth / 8)).observe(boardEl);
 newGame("w");

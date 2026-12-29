@@ -54,7 +54,7 @@ export function toFen(pos, withClocks = true) {
   return withClocks ? `${base} ${pos.half} ${pos.full}` : base;
 }
 
-export function attacked(pos, s, by) {
+function attacked(pos, s, by) {
   const f0 = fileOf(s);
   const r0 = rankOf(s);
   const at = (f, r) => (onBoard(f, r) ? pos.board[sq(f, r)] : undefined);
@@ -85,8 +85,8 @@ export function attacked(pos, s, by) {
   return slide(ROOK, "rq") || slide(BISHOP, "bq");
 }
 
-export const kingSquare = (pos, c) => pos.board.findIndex((p) => p === (c === "w" ? "K" : "k"));
-export const inCheck = (pos, c = pos.turn) => attacked(pos, kingSquare(pos, c), other(c));
+const kingSquare = (pos, c) => pos.board.findIndex((p) => p === (c === "w" ? "K" : "k"));
+const inCheck = (pos, c = pos.turn) => attacked(pos, kingSquare(pos, c), other(c));
 
 function pseudo(pos) {
   const out = [];
@@ -191,29 +191,7 @@ export function apply(pos, m) {
 }
 
 export const legalMoves = (pos) => pseudo(pos).filter((m) => !inCheck(apply(pos, m), pos.turn));
-
-export function san(pos, m) {
-  let s;
-  if (m.castle) s = m.castle === "k" ? "O-O" : "O-O-O";
-  else {
-    const k = kind(m.piece);
-    const takes = m.captured ? "x" : "";
-    if (k === "p") s = (takes ? FILES[fileOf(m.from)] : "") + takes + name(m.to) + (m.promo ? "=" + m.promo.toUpperCase() : "");
-    else {
-      const rivals = legalMoves(pos).filter((o) => o.to === m.to && o.from !== m.from && o.piece === m.piece);
-      let dis = "";
-      if (rivals.length) {
-        if (!rivals.some((o) => fileOf(o.from) === fileOf(m.from))) dis = FILES[fileOf(m.from)];
-        else if (!rivals.some((o) => rankOf(o.from) === rankOf(m.from))) dis = String(rankOf(m.from) + 1);
-        else dis = name(m.from);
-      }
-      s = k.toUpperCase() + dis + takes + name(m.to);
-    }
-  }
-  const next = apply(pos, m);
-  if (inCheck(next)) s += legalMoves(next).length ? "+" : "#";
-  return s;
-}
+export const positionKey = (pos) => toFen(legalMoves(pos).some((m) => m.ep) ? pos : { ...pos, ep: null }, false);
 
 export const uci = (m) => name(m.from) + name(m.to) + (m.promo || "");
 
@@ -231,10 +209,8 @@ export function outcome(pos, seen) {
     return inCheck(pos) ? { winner: other(pos.turn), reason: "mat" } : { winner: null, reason: "pat" };
   }
   if (pos.half >= 100) return { winner: null, reason: "50 yurish qoidasi" };
-  if ((seen.get(toFen(pos, false)) || 0) >= 3) return { winner: null, reason: "uch marta takror" };
+  if ((seen.get(positionKey(pos)) || 0) >= 3) return { winner: null, reason: "uch marta takror" };
   if (insufficient(pos)) return { winner: null, reason: "mat qilishga dona yetmaydi" };
   return null;
 }
 
-export const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
-export const material = (pos, c) => pos.board.reduce((sum, p) => sum + (p && colorOf(p) === c ? VALUE[kind(p)] : 0), 0);

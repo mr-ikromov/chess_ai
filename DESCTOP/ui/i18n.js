@@ -24,7 +24,7 @@ const STRINGS = {
     empty: "bo'sh",
     board: "Shaxmat taxtasi",
     promo: "Piyoda qaysi donaga aylansin",
-    badMove: "AI noto'g'ri yurish qaytardi",
+    badMove: "AI javob bermadi, yangi o'yin boshlang",
   },
   ru: {
     title: "Шахматы с ИИ",
@@ -51,7 +51,7 @@ const STRINGS = {
     empty: "пусто",
     board: "Шахматная доска",
     promo: "Во что превратить пешку",
-    badMove: "ИИ вернул недопустимый ход",
+    badMove: "ИИ не ответил, начните новую игру",
   },
   en: {
     title: "Chess vs AI",
@@ -78,7 +78,7 @@ const STRINGS = {
     empty: "empty",
     board: "Chess board",
     promo: "Promote the pawn to",
-    badMove: "AI returned an illegal move",
+    badMove: "AI did not answer, start a new game",
   },
 };
 

@@ -364,8 +364,46 @@ chess_ai/
 │   └── run.py        # istalgan xizmatda: sozlash, zaxira, davom etish, o'lchov
 ├── data/openings.txt # o'lchov uchun muvozanatli debyutlar
 ├── rust_engine/      # Rust dvigatel (PyO3 modul: chess_engine_rs)
+├── MODELS/rej1.onnx  # desktop ilova ishlatadigan model
+├── DESCTOP/
+│   ├── ui/           # ilova oynasi: HTML/CSS/JS, 3 til (UZ/RU/EN)
+│   └── src-tauri/    # Tauri + Rust: model (ONNX Runtime) va shaxmat qoidalari
+├── .github/workflows/desktop.yml  # Linux, Windows, macOS build
 └── tests/            # Python testlari + Rust'ning sodda Python nusxalari
 ```
+
+---
+
+## 🖥️ Desktop ilova
+
+Kompyuterda modelga qarshi o'ynash uchun. Model (`MODELS/rej1.onnx`, 26 MB) ilova ichiga
+qo'shiladi, internet kerak emas. AI qidiruvsiz, darrov yuradi: model pozitsiyaga bir marta
+qaraydi va eng kuchli yurishni tanlaydi (2443 Elo aynan shu rejimda o'lchangan). Ilova trening
+kodiga bog'liq emas: shaxmat qoidalarining o'z nusxasi `DESCTOP/src-tauri/src/chess` ichida.
+
+| Tizim | Fayl |
+|-------|------|
+| Linux x86_64 | `.deb`, `.rpm`, `.AppImage` |
+| Windows x86_64 | `.exe` (o'rnatuvchi), `.msi` |
+| macOS Apple Silicon (M1 va yangi) | `.dmg` |
+
+Intel protsessorli Mac qo'llanmaydi: ONNX Runtime ular uchun tayyor build bermaydi.
+Ilovalar imzolanmagan, shuning uchun birinchi ochishda Windows SmartScreen va macOS
+Gatekeeper ogohlantiradi.
+
+GitHub Actions har bir `v*` tegida uchala tizim uchun bir vaqtda build qiladi va
+reliz qoralamasini (draft) yaratadi; Actions sahifasidan qo'lda ham ishga tushirish mumkin.
+
+Mahalliy build (Linux, kerak: Rust, `cargo install tauri-cli`, `libwebkit2gtk-4.1-dev`):
+
+```bash
+cd DESCTOP/src-tauri
+cargo test --release
+cargo tauri build --bundles deb
+```
+
+Modelni yangilash: `network.export_onnx` bilan ONNX'ga o'tkazing va bitta faylga saqlang
+(`onnx.save(..., save_as_external_data=False)`), so'ng `MODELS/rej1.onnx` o'rniga qo'ying.
 
 ---
 
