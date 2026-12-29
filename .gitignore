@@ -10,6 +10,7 @@ __pycache__/
 rust_engine/target/
 DESCTOP/src-tauri/target/
 DESCTOP/src-tauri/gen/
+DESCTOP/src-tauri/DirectML.dll
 *.so
 
 # Model va trening natijalari
