@@ -70,11 +70,6 @@ impl GameState {
         self.history.iter().filter(|&&h| h == cur).count() >= 3
     }
 
-    fn is_twofold(&self) -> bool {
-        let cur = *self.history.last().unwrap();
-        self.history.iter().filter(|&&h| h == cur).count() >= 2
-    }
-
     fn status(&self) -> (Option<i8>, Vec<u32>) {
         match self.board.outcome() {
             Outcome::WhiteWins => (Some(1), vec![]),
