@@ -1,0 +1,124 @@
+{
+  "@@locale": "en",
+  "loadingPreparing": "Preparing the engine",
+  "loadingModel": "Loading the neural network",
+  "loadingReady": "Ready",
+  "loadingFailed": "The neural network could not be loaded",
+  "retry": "Try again",
+  "chooseLanguage": "Choose language",
+  "chooseLanguageHint": "You can change this later in settings",
+  "continueAction": "Continue",
+  "chooseSideHint": "White always moves first",
+  "sideWhite": "White",
+  "sideBlack": "Black",
+  "play": "Play",
+  "newGame": "New game",
+  "statEvaluation": "Evaluation",
+  "statConfidence": "Confidence",
+  "resultWin": "You won!",
+  "resultLoss": "The neural network won",
+  "resultDraw": "Draw",
+  "playAgain": "Play again",
+  "backToMenu": "Main menu",
+  "menuRules": "Rules",
+  "menuSettings": "Settings",
+  "menuAbout": "About",
+  "statsTitle": "Your record",
+  "statsWins": "Wins",
+  "statsDraws": "Draws",
+  "statsLosses": "Losses",
+  "statsGames": "{count, plural, =0{No games yet} =1{1 game} other{{count} games}}",
+  "@statsGames": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "statsReset": "Reset record",
+  "cancel": "Cancel",
+  "reset": "Reset",
+  "settingsLanguage": "Language",
+  "settingsHaptics": "Haptic feedback",
+  "settingsAppearance": "Appearance",
+  "themeLight": "Light",
+  "themeDark": "Dark",
+  "errorIllegalMove": "That move is not legal",
+  "errorAi": "The neural network could not finish its move",
+  "boardSemanticsPiece": "{square}, {piece}",
+  "@boardSemanticsPiece": {
+    "placeholders": {
+      "square": {
+        "type": "String"
+      },
+      "piece": {
+        "type": "String"
+      }
+    }
+  },
+  "aboutOffline": "Fully offline",
+  "aboutOfflineBody": "The network runs on your device. The app has no accounts, no servers and no analytics, and it never sends anything anywhere.",
+  "aboutArchitecture": "Under the hood",
+  "aboutVersion": "Version {version}",
+  "@aboutVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "aboutHowItPlays": "How the opponent plays",
+  "aboutStrength": "One strength only",
+  "appTitle": "Chess AI",
+  "appTagline": "Chess against a neural network that runs on your phone",
+  "chooseSide": "Choose your pieces",
+  "settingsHapticsHint": "Short vibration when a piece lands",
+  "rulesTitle": "Chess",
+  "rulesBoard": "The board",
+  "rulesBoardBody": "An 8×8 board with a light square in each player's bottom-right corner. Each side has 16 pieces: a king, a queen, two rooks, two bishops, two knights and eight pawns. White moves first.",
+  "rulesMoves": "How pieces move",
+  "rulesMovesBody": "The king moves one square in any direction. The queen moves any distance in a straight line or diagonally, the rook straight, the bishop diagonally. The knight jumps in an L shape and may jump over pieces. A pawn moves one square forward (two from its starting square) and captures one square diagonally forward.",
+  "rulesSpecial": "Castling and en passant",
+  "rulesSpecialBody": "Castling: the king moves two squares towards a rook and the rook jumps over it — allowed only if neither has moved, the squares between them are empty, and the king is not in check and does not pass through or land on an attacked square. En passant: a pawn that advances two squares past an enemy pawn may be captured by it as if it had moved one square, but only on the very next move.",
+  "rulesPromotion": "Promotion",
+  "rulesPromotionBody": "A pawn that reaches the last rank must become a queen, rook, bishop or knight of your choice.",
+  "rulesCheck": "Check and mate",
+  "rulesCheckBody": "A king under attack is in check, and the check must be answered at once. If there is no legal move to escape it, that is checkmate and the game is lost. Moves that leave your own king in check are not allowed.",
+  "rulesDraws": "Draws",
+  "rulesDrawsBody": "The game is a draw on stalemate (no legal move and not in check), on threefold repetition of a position, after 50 moves by each side with no capture and no pawn move, or when neither side has enough material to mate.",
+  "aboutHowItPlaysBody": "Your opponent is a transformer neural network. It learned chess from millions of positions in the open Lichess database that Stockfish had evaluated — those evaluations were its teacher. In the game it reads the position itself; Stockfish is not inside the app.",
+  "aboutStrengthBody": "There are no difficulty levels. For each move the network runs a short tree search guided by its own policy and evaluation — about a third of a second — and plays the move it examined most. A mate in one is played immediately.",
+  "aboutArchitectureBody": "A transformer with {layers} layers over 64 square tokens (6.8 million parameters), a policy head over 4,672 moves and a Win/Draw/Loss value head, exported to ONNX and executed on the CPU.",
+  "@aboutArchitectureBody": {
+    "placeholders": {
+      "layers": {
+        "type": "int"
+      }
+    }
+  },
+  "aboutCredits": "Credits",
+  "aboutCreditsBody": "Piece set “Maestro” by sadsnake1, via Lichess, licensed under CC BY-NC-SA 4.0.",
+  "promotionTitle": "Promote to",
+  "piecePawn": "pawn",
+  "pieceKnight": "knight",
+  "pieceBishop": "bishop",
+  "pieceRook": "rook",
+  "pieceQueen": "queen",
+  "pieceKing": "king",
+  "pieceWhite": "white {piece}",
+  "@pieceWhite": {
+    "placeholders": {
+      "piece": {
+        "type": "String"
+      }
+    }
+  },
+  "pieceBlack": "black {piece}",
+  "@pieceBlack": {
+    "placeholders": {
+      "piece": {
+        "type": "String"
+      }
+    }
+  }
+}
