@@ -37,6 +37,9 @@
     "resources": {
       "../../MODELS/rej1.onnx": "models/rej1.onnx"
     },
+    "macOS": {
+      "minimumSystemVersion": "13.4"
+    },
     "category": "BoardGame",
     "shortDescription": "Shaxmat: AI bilan o'ynash",
     "copyright": "MIT; donalar: Maestro (sadsnake1), CC BY-NC-SA 4.0"

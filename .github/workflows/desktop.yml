@@ -54,6 +54,8 @@ jobs:
 
       - name: Dvigatel testlari
         working-directory: DESCTOP/src-tauri
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "13.4"
         run: cargo test --release
 
       - name: Build
