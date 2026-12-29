@@ -63,13 +63,16 @@ jobs:
         working-directory: DESCTOP
         run: npx --yes @tauri-apps/cli@2 build --bundles ${{ matrix.bundles }}
 
-      - name: Build (DirectML.dll bilan)
+      - name: Build (DirectML va VC++ runtime DLL'lari bilan)
         if: runner.os == 'Windows'
         working-directory: DESCTOP
         shell: bash
         run: |
           cp -L src-tauri/target/release/DirectML.dll src-tauri/DirectML.dll
-          npx --yes @tauri-apps/cli@2 build --bundles ${{ matrix.bundles }} --config '{"bundle":{"resources":{"../../MODELS/rej1.onnx":"models/rej1.onnx","DirectML.dll":"DirectML.dll"}}}'
+          vs=$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -property installationPath | tr -d '\r')
+          crt=$(dirname "$(find "$(cygpath -u "$vs")/VC/Redist/MSVC" -ipath '*/x64/Microsoft.VC14*.CRT/msvcp140.dll' | sort | tail -1)")
+          for dll in msvcp140.dll vcruntime140.dll vcruntime140_1.dll; do cp "$crt/$dll" "src-tauri/$dll"; done
+          npx --yes @tauri-apps/cli@2 build --bundles ${{ matrix.bundles }} --config '{"bundle":{"resources":{"../../MODELS/rej1.onnx":"models/rej1.onnx","DirectML.dll":"DirectML.dll","msvcp140.dll":"msvcp140.dll","vcruntime140.dll":"vcruntime140.dll","vcruntime140_1.dll":"vcruntime140_1.dll"}}}'
 
       - uses: actions/upload-artifact@v4
         with:
