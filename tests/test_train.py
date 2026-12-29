@@ -338,6 +338,32 @@ def test_train_phase_aborts_when_weights_become_nonfinite(monkeypatch):
         train.train_phase(net, net, opt, scaler, _tiny_buffer(), args,
                           np.random.default_rng(0), None, 0, 0.0, "cpu", None, None, steps=args.train_steps)
 
+class _InfUnderAutocast(torch.nn.Module):
+    def __init__(self, inner):
+        super().__init__()
+        self.inner = inner
+
+    def forward(self, x, with_av=False):
+        out = self.inner(x, with_av=with_av)
+        if torch.is_autocast_enabled("cuda"):
+            return (out[0] * float("inf"), *out[1:])
+        return out
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="fp16 autocast faqat CUDA da")
+def test_train_phase_retries_fp16_overflow_in_fp32(capsys):
+    net = ChessNet(d_model=32, n_layers=1, n_heads=4).cuda()
+    opt = torch.optim.AdamW(train.param_groups(net, 1e-4), lr=1e-3)
+    scaler = torch.amp.GradScaler("cuda")
+    args = _tiny_train_args(train_steps=20, no_amp=False)
+    ploss, wloss, macc, wacc, mloss, step = train.train_phase(
+        _InfUnderAutocast(net), net, opt, scaler, _tiny_buffer(), args,
+        np.random.default_rng(0), None, 0, 0.0, "cuda", None, None, steps=args.train_steps,
+    )
+    assert step == 20
+    assert math.isfinite(ploss) and math.isfinite(wloss) and math.isfinite(mloss)
+    assert all(torch.isfinite(p).all() for p in net.parameters())
+    assert "fp32 da qayta hisoblandi" in capsys.readouterr().out
+
 class _AlwaysOOM(torch.nn.Module):
     def __init__(self, inner):
         super().__init__()

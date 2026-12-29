@@ -346,6 +346,8 @@ def validate(net, valid: rs.Replay, device: str, use_amp: bool, amp_dtype, batch
         x, pi, legal, z, q = (torch.from_numpy(b[k]).to(device) for k in ("x", "pi", "legal", "z", "q"))
         with torch.autocast(device_type="cuda", dtype=amp_dtype, enabled=use_amp):
             logits, wdl, _ = net(x)
+        if use_amp and not (torch.isfinite(logits).all() and torch.isfinite(wdl).all()):
+            logits, wdl, _ = net(x)
         logits = logits.float().masked_fill(legal == 0, -1e9)
         logp, wdl_logp = F.log_softmax(logits, 1), F.log_softmax(wdl.float(), 1)
         p = wdl_logp.exp()
@@ -380,6 +382,7 @@ def train_phase(model, raw_net, optimizer, scaler, replay, args, rng, guard, glo
     opt_step_count = 0
     micro = 0
     nonfinite = 0
+    fp32_retry = 0
     oom = 0
     counts = batch_counts(args, replay, teacher_share)
     def next_batch():
@@ -407,8 +410,9 @@ def train_phase(model, raw_net, optimizer, scaler, replay, args, rng, guard, glo
         wdl_target = _wdl_soft_target(z, q, blend, args.wdl_smoothing)
         mlh_known = (plies_left > 0).float()
         mlh_target = mlh_encode(plies_left)
-        try:
-            with torch.autocast(device_type="cuda", dtype=amp_dtype, enabled=use_amp):
+        def losses(amp):
+            av_loss = None
+            with torch.autocast(device_type="cuda", dtype=amp_dtype, enabled=amp):
                 if has_av:
                     logits, wdl, mlh, av = model(x, with_av=True)
                 else:
@@ -432,6 +436,17 @@ def train_phase(model, raw_net, optimizer, scaler, replay, args, rng, guard, glo
                     av_ps = F.binary_cross_entropy_with_logits(av_logit, av_target, reduction="none")
                     av_loss = (av_ps * is_av.float()).sum() / is_av.float().sum().clamp(min=1.0)
                     loss = loss + args.av_weight * av_loss
+            return loss, logits, wdl, policy_loss, wdl_loss, mlh_loss, av_loss
+        try:
+            out = losses(use_amp)
+            if use_amp and not torch.isfinite(out[0]):
+                out = None
+                fp32_retry += 1
+                if fp32_retry <= 3 or fp32_retry % 50 == 0:
+                    print(f"\n        [OGOHLANTIRISH] {amp_dtype} da loss chekli emas — "
+                          f"qadam {step} fp32 da qayta hisoblandi (jami {fp32_retry}).")
+                out = losses(False)
+            loss, logits, wdl, policy_loss, wdl_loss, mlh_loss, av_loss = out
             if not torch.isfinite(loss):
                 nonfinite += 1
                 optimizer.zero_grad(set_to_none=True)
