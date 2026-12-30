@@ -157,13 +157,14 @@ def autotune_parallel(
     batch = min(k for k, v in speed.items() if v >= 0.9 * peak)
     return max(1, batch // max(1, leaves_per_game)), batch, speed[batch]
 
-def setup_ddp() -> tuple[int, int, int, str, bool]:
+def setup_ddp(device: str) -> tuple[int, int, int, str, bool]:
     if "RANK" not in os.environ:
-        return 0, 1, 0, ("cuda" if torch.cuda.is_available() else "cpu"), False
+        return 0, 1, 0, device, False
     rank = int(os.environ["RANK"])
     world_size = int(os.environ["WORLD_SIZE"])
     local_rank = int(os.environ.get("LOCAL_RANK", 0))
-    if torch.cuda.is_available():
+    cuda = device.startswith("cuda") and torch.cuda.is_available()
+    if cuda:
         n_gpu = torch.cuda.device_count()
         if local_rank >= n_gpu:
             raise SystemExit(
@@ -171,10 +172,10 @@ def setup_ddp() -> tuple[int, int, int, str, bool]:
                 f"--nproc_per_node GPU sonidan oshmasligi kerak "
                 f"(masalan: torchrun --nproc_per_node={n_gpu} train.py ...)."
             )
-    torch.distributed.init_process_group(backend="nccl" if torch.cuda.is_available() else "gloo")
-    device = f"cuda:{local_rank}" if torch.cuda.is_available() else "cpu"
-    if torch.cuda.is_available():
+    torch.distributed.init_process_group(backend="nccl" if cuda else "gloo")
+    if cuda:
         torch.cuda.set_device(local_rank)
+        device = f"cuda:{local_rank}"
     return rank, world_size, local_rank, device, True
 
 def cleanup_ddp() -> None:
@@ -554,8 +555,7 @@ def load_start_fens(path: str) -> list[str]:
 def main() -> None:
     args = parse_args()
     checkpoint.ALLOW_UNSAFE = args.allow_unsafe_ckpt
-    rank, world_size, local_rank, ddp_device, is_ddp = setup_ddp()
-    device = ddp_device if is_ddp else args.device
+    rank, world_size, local_rank, device, is_ddp = setup_ddp(args.device)
     is_main = rank == 0
     if args.actor_dir and is_ddp:
         raise SystemExit("--actor-dir bitta o'quvchi jarayon bilan ishlaydi (DDP'siz): o'yinlarni " "aktyorlar o'ynaydi, ko'p GPU'ni aktyorlarga bering.")

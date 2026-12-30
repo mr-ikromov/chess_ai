@@ -124,6 +124,13 @@ impl GameState {
     }
 }
 
+impl GameState {
+    fn is_twofold(&self) -> bool {
+        let cur = *self.history.last().unwrap();
+        self.history.iter().filter(|&&h| h == cur).count() >= 2
+    }
+}
+
 #[pyfunction]
 fn action_size() -> usize {
     ACTION_SIZE

@@ -29,9 +29,8 @@ def test_set_seed_deterministic_branch_runs():
 
 def test_setup_ddp_without_torchrun_returns_single_process(monkeypatch):
     monkeypatch.delenv("RANK", raising=False)
-    rank, world, local, device, is_ddp = train.setup_ddp()
-    assert (rank, world, local, is_ddp) == (0, 1, 0, False)
-    assert device in ("cpu", "cuda")
+    assert train.setup_ddp("cpu") == (0, 1, 0, "cpu", False)
+    assert train.setup_ddp("cuda:1") == (0, 1, 0, "cuda:1", False)
 
 def test_cleanup_ddp_is_safe_without_process_group():
     train.cleanup_ddp()
@@ -190,7 +189,7 @@ def test_setup_and_cleanup_ddp_with_gloo(monkeypatch):
     monkeypatch.setenv("LOCAL_RANK", "0")
     monkeypatch.setenv("MASTER_ADDR", "127.0.0.1")
     monkeypatch.setenv("MASTER_PORT", "29517")
-    rank, world, local, device, is_ddp = train.setup_ddp()
+    rank, world, local, device, is_ddp = train.setup_ddp("cpu")
     try:
         assert (rank, world, local, is_ddp) == (0, 1, 0, True)
         assert torch.distributed.is_initialized()
@@ -379,7 +378,18 @@ def test_setup_ddp_rejects_local_rank_above_gpu_count(monkeypatch):
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "device_count", lambda: 1)
     with pytest.raises(SystemExit, match="nproc_per_node"):
-        train.setup_ddp()
+        train.setup_ddp("cuda")
+
+def test_setup_ddp_keeps_requested_cpu_even_when_gpu_exists(monkeypatch):
+    monkeypatch.setenv("RANK", "1")
+    monkeypatch.setenv("WORLD_SIZE", "2")
+    monkeypatch.setenv("LOCAL_RANK", "1")
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: 1)
+    backends = []
+    monkeypatch.setattr(torch.distributed, "init_process_group", lambda backend: backends.append(backend))
+    assert train.setup_ddp("cpu") == (1, 2, 1, "cpu", True)
+    assert backends == ["gloo"]
 
 def test_gamestate_status_reports_every_outcome():
     cases = [
