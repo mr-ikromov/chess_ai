@@ -43,7 +43,7 @@ def teacher_replay(tmp_path) -> rs.Replay:
 
 def make_args(**kw):
     args = config.build_parser().parse_args([])
-    for k, v in {"batch_size": 64, "no_amp": True, "warmup_steps": 0, **kw}.items():
+    for k, v in {"batch_size": 64, "precision": "fp32", "warmup_steps": 0, **kw}.items():
         setattr(args, k, v)
     return args
 

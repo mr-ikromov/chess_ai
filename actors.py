@@ -7,6 +7,7 @@ import time
 import torch
 import argparse
 import chess_engine_rs as rs
+from config import resolve_precision
 from selfplay import _COUNTERS, SelfPlay, SelfPlayStats
 
 COUNTER_NAMES = tuple(name for name, _ in _COUNTERS)
@@ -63,7 +64,7 @@ def _load(path: str):
 
 def run_actor(directory: str, actor_id: int, device: str = "cpu", tablebase: str | None = None,
     hours: float = 1e9, games_per_chunk: int = 8, max_chunks: int | None = None,
-    wait: float = 600.0) -> int:
+    wait: float = 600.0, precision: str = "auto") -> int:
     from evaluate import load_openings
     from inference import TorchEvaluator
     model = os.path.join(directory, "model.pt")
@@ -78,7 +79,8 @@ def run_actor(directory: str, actor_id: int, device: str = "cpu", tablebase: str
     net, cfg, version = _load(model)
     stamp = os.stat(model).st_mtime_ns
     cuda = device.startswith("cuda")
-    ev = TorchEvaluator(net, device, use_amp=cuda)
+    use_amp, dtype = resolve_precision(precision, device)
+    ev = TorchEvaluator(net, device, use_amp=use_amp, amp_dtype=dtype)
     tb = rs.Tablebase.load(tablebase) if tablebase else None
     sp = SelfPlay(ev, **cfg, seed=1_000_003 * (actor_id + 1), openings=load_openings(),
     tablebase=tb, continuous=True, streams=2 if cuda else 1)
@@ -118,8 +120,9 @@ def main() -> None:
     p.add_argument("--tablebase", default=None)
     p.add_argument("--hours", type=float, default=1e9)
     p.add_argument("--games-per-chunk", type=int, default=8)
+    p.add_argument("--precision", choices=["auto", "fp32", "fp16", "bf16"], default="auto")
     a = p.parse_args()
-    n = run_actor(a.dir, a.id, a.device, a.tablebase, a.hours, a.games_per_chunk, wait=1e9)
+    n = run_actor(a.dir, a.id, a.device, a.tablebase, a.hours, a.games_per_chunk, wait=1e9, precision=a.precision)
     print(f"[aktyor {a.id}] {n} bo'lak yozildi")
 
 if __name__ == "__main__":

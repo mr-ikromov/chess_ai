@@ -70,7 +70,7 @@ def test_train_learns_from_an_actor_process(tmp_path):
             [sys.executable, "train.py", "--ckpt-dir", ck, "--actor-dir", d, "--d-model", "32",
              "--n-layers", "1", "--n-heads", "4", "--sims", "4", "--sims-final", "4",
              "--parallel", "2", "--games-per-iter", "2", "--iterations", "2", "--min-buffer", "50",
-             "--hours", "1", "--device", "cpu", "--no-compile", "--no-amp", "--log-dir", "none",
+             "--hours", "1", "--device", "cpu", "--no-compile", "--precision", "fp32", "--log-dir", "none",
              "--actor-timeout", "300"],
             cwd=ROOT, env=env, capture_output=True, text=True, timeout=900)
     finally:

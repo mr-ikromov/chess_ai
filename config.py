@@ -4,20 +4,12 @@ import os
 import torch
 import argparse
 
-PRESETS = {
-    "telefon": {"d_model": 256, "n_layers": 6, "n_heads": 8},
-    "noutbuk": {"d_model": 384, "n_layers": 12, "n_heads": 8},
-    "gpu": {"d_model": 512, "n_layers": 16, "n_heads": 8},
-    "xl": {"d_model": 768, "n_layers": 20, "n_heads": 12},
-}
-
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="AlphaZero uslubidagi shaxmat AI treningi", formatter_class=argparse.ArgumentDefaultsHelpFormatter,)
     g = p.add_argument_group("model")
-    g.add_argument("--preset", choices=list(PRESETS), default=None, help="Qaysi qurilma uchun model (d-model/n-layers/n-heads ni o'rnatadi)")
-    g.add_argument("--d-model", type=int, default=256)
-    g.add_argument("--n-layers", type=int, default=6)
-    g.add_argument("--n-heads", type=int, default=8)
+    g.add_argument("--d-model", type=int, default=256, help="Har qatlam kengligi (--n-heads ga qoldiqsiz bo'linsin)")
+    g.add_argument("--n-layers", type=int, default=6, help="Transformer qatlamlari soni")
+    g.add_argument("--n-heads", type=int, default=8, help="Attention boshlari soni")
     g.add_argument("--dropout", type=float, default=0.1, help="Transformer dropout; 0.0 = o'chirilgan (eval rejimda avtomatik o'chadi)")
     g = p.add_argument_group("self-play")
     g.add_argument("--games-per-iter", type=int, default=64)
@@ -85,8 +77,7 @@ def build_parser() -> argparse.ArgumentParser:
     g = p.add_argument_group("tizim")
     g.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     g.add_argument("--ckpt-dir", default="checkpoints")
-    g.add_argument("--no-amp", action="store_true")
-    g.add_argument("--amp-dtype", choices=["fp16", "bf16"], default="fp16", help="bf16 = A100/H100 uchun barqarorroq; fp16 = T4/eski GPU")
+    g.add_argument("--precision", choices=["auto", "fp32", "fp16", "bf16"], default="auto", help="Hisob aniqligi. auto = GPU bf16 ni qo'llasa bf16, aks holda fp16; CPU da doim fp32")
     g.add_argument("--no-compile", action="store_true")
     g.add_argument("--export-onnx", action="store_true", help="Har best.pt yangilanganda best.onnx eksport qilish (deployment)")
     g.add_argument("--deterministic", action="store_true", help="Bit-aniq takrorlanish (sekinroq)")
@@ -97,6 +88,13 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--gpu-resume-temp", type=int, default=70)
     g.add_argument("--allow-unsafe-ckpt", action="store_true", help="Checkpoint'ni weights_only=False bilan yuklashga ruxsat")
     return p
+
+def resolve_precision(precision: str, device: str) -> tuple[bool, torch.dtype]:
+    if precision == "fp32" or not device.startswith("cuda") or not torch.cuda.is_available():
+        return False, torch.float32
+    if precision == "auto":
+        precision = "bf16" if torch.cuda.get_device_capability(device)[0] >= 8 else "fp16"
+    return True, torch.bfloat16 if precision == "bf16" else torch.float16
 
 def parse_args():
     return build_parser().parse_args()

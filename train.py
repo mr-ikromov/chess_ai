@@ -19,7 +19,7 @@ from evaluate import load_openings
 from inference import TorchEvaluator
 from actors import ActorInbox, publish_model
 from concurrent.futures import ThreadPoolExecutor
-from config import PRESETS, parse_args, validate_args
+from config import parse_args, validate_args, resolve_precision
 from network import INPUT_SIZE, ChessNet, export_onnx, mlh_encode
 from checkpoint import SaveGuard, find_resume, load_ckpt, save_ckpt, warn_low_disk
 from schedules import (
@@ -238,7 +238,7 @@ def autotune_batch(
     if chosen == 0:
         raise RuntimeError(
             "auto-batch: bs=16 ham OOM berdi — VRAM yetarli emas. "
-            "Yechim: --preset telefon, kichikroq --batch-size yoki kattaroq GPU."
+            "Yechim: kichikroq --n-layers/--d-model, kichikroq --batch-size yoki kattaroq GPU."
         )
     if chosen != start_bs:
         print(f"[auto-batch] VRAM cheklovi -> batch-size {chosen}")
@@ -374,8 +374,7 @@ def prefetch(make, n: int):
 
 def train_phase(model, raw_net, optimizer, scaler, replay, args, rng, guard, global_step, progress, device, ema, logger=None, *, steps, value_blend=None, teacher_share=0.0):
     model.train()
-    use_amp = (not args.no_amp) and device.startswith("cuda")
-    amp_dtype = torch.bfloat16 if args.amp_dtype == "bf16" else torch.float16
+    use_amp, amp_dtype = resolve_precision(args.precision, device)
     use_scaler = use_amp and amp_dtype == torch.float16
     accum = max(1, args.accum_steps)
     last = (0.0, 0.0, 0.0, 0.0, 0.0)
@@ -448,16 +447,18 @@ def train_phase(model, raw_net, optimizer, scaler, replay, args, rng, guard, glo
                 out = losses(False)
             loss, logits, wdl, policy_loss, wdl_loss, mlh_loss, av_loss = out
             if not torch.isfinite(loss):
+                bad_loss = loss.item()
+                out = loss = logits = wdl = policy_loss = wdl_loss = mlh_loss = av_loss = None
                 nonfinite += 1
                 optimizer.zero_grad(set_to_none=True)
                 micro = 0
                 if nonfinite <= 3 or nonfinite % 50 == 0:
-                    print(f"\n        [OGOHLANTIRISH] loss chekli emas ({loss.item()}) — "
+                    print(f"\n        [OGOHLANTIRISH] loss chekli emas ({bad_loss}) — "
                           f"qadam {step} o'tkazib yuborildi (jami {nonfinite}).")
                 if nonfinite > max(10, steps // 2):
                     raise RuntimeError(
                         f"Loss {nonfinite} marta chekli bo'lmadi — trening beqaror. "
-                        f"Yechim: --lr ni pasaytiring, --amp-dtype bf16 yoki --no-amp."
+                        f"Yechim: --lr ni pasaytiring, --precision bf16 yoki --precision fp32."
                     )
                 continue
             if use_scaler:
@@ -480,11 +481,12 @@ def train_phase(model, raw_net, optimizer, scaler, replay, args, rng, guard, glo
                     raise RuntimeError(
                         "Model og'irliklari NaN/Inf bo'lib qoldi — trening to'xtatildi. "
                         "Oxirgi sog'lom checkpoint `latest.pt` da. "
-                        "Yechim: --lr ni pasaytiring yoki --amp-dtype bf16."
+                        "Yechim: --lr ni pasaytiring yoki --precision bf16."
                     )
                 if ema is not None:
                     ema.update(raw_net, global_step)
         except torch.OutOfMemoryError:
+            out = loss = logits = wdl = policy_loss = wdl_loss = mlh_loss = av_loss = None
             optimizer.zero_grad(set_to_none=True)
             torch.cuda.empty_cache()
             micro = 0
@@ -535,7 +537,7 @@ def train_phase(model, raw_net, optimizer, scaler, replay, args, rng, guard, glo
         raise RuntimeError(
             f"Trening fazasidagi {steps} qadamning hammasi chekli bo'lmagan "
             f"loss berdi — model buzilgan. Oxirgi sog'lom checkpoint saqlanib qolgan. "
-            f"Yechim: --lr ni pasaytiring, --amp-dtype bf16 yoki --no-amp."
+            f"Yechim: --lr ni pasaytiring, --precision bf16 yoki --precision fp32."
         )
     return (*last, global_step)
 
@@ -552,9 +554,6 @@ def load_start_fens(path: str) -> list[str]:
 def main() -> None:
     args = parse_args()
     checkpoint.ALLOW_UNSAFE = args.allow_unsafe_ckpt
-    if args.preset:
-        for k, v in PRESETS[args.preset].items():
-            setattr(args, k, v)
     rank, world_size, local_rank, ddp_device, is_ddp = setup_ddp()
     device = ddp_device if is_ddp else args.device
     is_main = rank == 0
@@ -564,8 +563,6 @@ def main() -> None:
     set_seed(args.seed + rank, args.deterministic)
     if is_main:
         os.makedirs(args.ckpt_dir, exist_ok=True)
-        if args.preset:
-            print(f"Preset '{args.preset}': d_model={args.d_model} " f"n_layers={args.n_layers} n_heads={args.n_heads}")
     if is_ddp:
         torch.distributed.barrier()
     print(f"[Rank {rank}/{world_size}] Qurilma: {device}")
@@ -624,8 +621,9 @@ def main() -> None:
         if is_main:
             print(f"Boshlang'ich og'irliklar: {args.init}")
         del init_ck
-    use_amp = (not args.no_amp) and device.startswith("cuda")
-    amp_dtype = torch.bfloat16 if args.amp_dtype == "bf16" else torch.float16
+    use_amp, amp_dtype = resolve_precision(args.precision, device)
+    if is_main:
+        print(f"Model: {args.n_layers} qatlam, d_model {args.d_model}, {args.n_heads} bosh | " f"aniqlik {args.precision} -> {str(amp_dtype).removeprefix('torch.') if use_amp else 'float32'} | {device}")
     if args.parallel == 0:
         args.parallel, wave, speed = autotune_parallel(raw_net, device, use_amp, amp_dtype, args.leaves_per_wave)
         print(f"[Rank {rank}] Avtomatik --parallel {args.parallel} " f"(partiya {wave}, {speed:,.0f} baho/s)")
@@ -637,7 +635,7 @@ def main() -> None:
         print(f"[Rank {rank}] DDP yoqildi (world_size={world_size})")
     net = maybe_compile(net, (not args.no_compile) and device.startswith("cuda"))
     optimizer = torch.optim.AdamW(param_groups(raw_net, args.weight_decay), lr=args.lr)
-    scaler = torch.amp.GradScaler("cuda", enabled=use_amp and args.amp_dtype == "fp16")
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp and amp_dtype == torch.float16)
     guard = ThermalGuard(gpu_max=args.gpu_max_temp, gpu_resume=args.gpu_resume_temp)
     ema = None if args.ema_decay == 0 else EMA(raw_net, args.ema_decay)
     replay = rs.Replay(args.buffer_size, teacher=args.teacher_positions, tablebase=args.tb_distill_pool, av=args.av_positions if args.av_frac > 0.0 else 0)

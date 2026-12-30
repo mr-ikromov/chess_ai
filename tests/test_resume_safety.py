@@ -20,7 +20,7 @@ SCRIPT = os.path.abspath(train.__file__)
 
 def run(ck, *extra, iterations="1"):
     return subprocess.run(
-        [sys.executable, SCRIPT, "--device", "cpu", "--no-amp", "--no-compile",
+        [sys.executable, SCRIPT, "--device", "cpu", "--precision", "fp32", "--no-compile",
          "--d-model", "32", "--n-layers", "1", "--n-heads", "4", "--iterations", iterations,
          "--games-per-iter", "2", "--parallel", "2", "--sims", "8", "--sims-final", "8",
          "--replay-ratio", "1", "--batch-size", "16", "--min-buffer", "20",          "--ckpt-dir", str(ck), "--log-dir", "none", *extra],
@@ -153,7 +153,7 @@ def test_a_damaged_best_model_does_not_stop_training_or_vanish(trained, tmp_path
     assert "best.pt o'qilmadi" in r.stdout and md5(d / "best.pt.buzuq") == broken
 
 def _cmd(ck, iterations, launcher=()):
-    return [sys.executable, *launcher, SCRIPT, "--device", "cpu", "--no-amp", "--no-compile",
+    return [sys.executable, *launcher, SCRIPT, "--device", "cpu", "--precision", "fp32", "--no-compile",
             "--d-model", "32", "--n-layers", "1", "--n-heads", "4", "--iterations", str(iterations),
             "--games-per-iter", "4", "--parallel", "2", "--sims", "8", "--sims-final", "8",
             "--replay-ratio", "1", "--batch-size", "16", "--min-buffer", "20",

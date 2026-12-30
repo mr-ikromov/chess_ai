@@ -110,7 +110,7 @@ def _layer_args(**kw):
         "batch_size": 8, "accum_steps": 1, "train_steps": 3, "warmup_steps": 0,
         "lr": 1e-3, "lr_min": 1e-5, "weight_decay": 1e-4, "grad_clip": 1.0,
         "policy_weight": 1.0, "value_weight": 1.0, "label_smoothing": 0.0,
-        "no_amp": True, "amp_dtype": "fp16",
+        "precision": "fp32",
         "value_blend": 0.7, "value_blend_warmup": 20, "wdl_smoothing": 0.02, "mlh_weight": 0.1,
         "resign_fp_window": 30,
         "tb_distill_frac": 0.0, "tb_distill_pool": 0,

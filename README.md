@@ -21,7 +21,7 @@ ochiq Stockfish baholaridan (ustoz darslari), keyin o'zi bilan o'ynab (self-play
 <tr><td nowrap><b>Tarmoq</b></td><td width="100%">Transformer, 64 katak = 64 token. Boshlar: yurish (policy), natija (WDL), o'yin oxirigacha qolgan yurishlar (moves-left)</td></tr>
 <tr><td nowrap><b>O'qitish</b></td><td width="100%">1) Lichess'dagi ochiq Stockfish baholaridan <b>ustoz darslari</b> → 2) aralash → 3) <b>self-play</b></td></tr>
 <tr><td nowrap><b>Chiqish</b></td><td width="100%"><code>best.pt</code> (PyTorch) va <code>--export-onnx</code> bilan <code>best.onnx</code> (telefon / CPU). UCI dvigatel sifatida ishlatsa bo'ladi</td></tr>
-<tr><td nowrap><b>Qurilmalar</b></td><td width="100%"><code>telefon</code> (6 qatlam) · <code>noutbuk</code> (12) · <code>gpu</code> (16) · <code>xl</code> (20)</td></tr>
+<tr><td nowrap><b>Moslashuv</b></td><td width="100%">Qatlamlar soni, kenglik, aniqlik (fp32/fp16/bf16), qurilma va papkalar buyruqdan olinadi: istalgan GPU va servisda (Colab, Kaggle, RunPod, lokal) kodni o'zgartirmasdan ishlaydi</td></tr>
 </table>
 
 ---
@@ -124,16 +124,16 @@ flowchart TB
 <tr><td nowrap><b>Init</b></td><td width="100%">Chuqur tarmoqda chiqish qatlamlari <code>0.02/sqrt(2N)</code> bilan, attention aralashmasi noldan</td></tr>
 </table>
 
-### Qurilma bo'yicha o'lchamlar (`--preset`)
+### Model o'lchami (`--n-layers`, `--d-model`, `--n-heads`)
 
-i5-8250U protsessorida bitta bahoning o'lchangan vaqti:
+O'lcham kodga qotirilmagan, buyruqdan olinadi. Namunalar va i5-8250U protsessorida bitta bahoning o'lchangan vaqti:
 
 <table style="text-align: center">
-<tr><th nowrap>Preset</th><th width="10%">d_model</th><th width="9%">Qatlam</th><th width="9%">Boshlar</th><th width="11%">Parametr</th><th width="9%">1 oqim</th><th width="9%">4 oqim</th><th width="43%">Kimga</th></tr>
-<tr><td nowrap><code>telefon</code></td><td width="10%">256</td><td width="9%">6</td><td width="9%">8</td><td width="11%">6.6 M</td><td width="9%">10.2 ms</td><td width="9%">6.1 ms</td><td width="43%">Telefon: 150 ms ichida bir necha marta "o'ylay" oladi</td></tr>
-<tr><td nowrap><code>noutbuk</code></td><td width="10%">384</td><td width="9%">12</td><td width="9%">8</td><td width="11%">24.6 M</td><td width="9%">39.2 ms</td><td width="9%">19.0 ms</td><td width="43%">Noutbuk / kompyuter</td></tr>
-<tr><td nowrap><code>gpu</code></td><td width="10%">512</td><td width="9%">16</td><td width="9%">8</td><td width="11%">54.8 M</td><td width="9%">87.5 ms</td><td width="9%">40.2 ms</td><td width="43%">Kuchli kompyuter</td></tr>
-<tr><td nowrap><code>xl</code></td><td width="10%">768</td><td width="9%">20</td><td width="9%">12</td><td width="11%">149.6 M</td><td width="9%">237 ms</td><td width="9%">103 ms</td><td width="43%">GPU server</td></tr>
+<tr><th nowrap>Buyruq</th><th width="10%">d_model</th><th width="9%">Qatlam</th><th width="9%">Boshlar</th><th width="11%">Parametr</th><th width="9%">1 oqim</th><th width="9%">4 oqim</th><th width="43%">Kimga</th></tr>
+<tr><td nowrap><code>--n-layers 6 --d-model 256 --n-heads 8</code></td><td width="10%">256</td><td width="9%">6</td><td width="9%">8</td><td width="11%">6.6 M</td><td width="9%">10.2 ms</td><td width="9%">6.1 ms</td><td width="43%">Telefon: 150 ms ichida bir necha marta "o'ylay" oladi</td></tr>
+<tr><td nowrap><code>--n-layers 12 --d-model 384 --n-heads 8</code></td><td width="10%">384</td><td width="9%">12</td><td width="9%">8</td><td width="11%">24.6 M</td><td width="9%">39.2 ms</td><td width="9%">19.0 ms</td><td width="43%">Noutbuk / kompyuter</td></tr>
+<tr><td nowrap><code>--n-layers 16 --d-model 512 --n-heads 8</code></td><td width="10%">512</td><td width="9%">16</td><td width="9%">8</td><td width="11%">54.8 M</td><td width="9%">87.5 ms</td><td width="9%">40.2 ms</td><td width="43%">Kuchli kompyuter</td></tr>
+<tr><td nowrap><code>--n-layers 20 --d-model 768 --n-heads 12</code></td><td width="10%">768</td><td width="9%">20</td><td width="9%">12</td><td width="11%">149.6 M</td><td width="9%">237 ms</td><td width="9%">103 ms</td><td width="43%">GPU server</td></tr>
 </table>
 
 ### Rust dvigatel (`rust_engine/`)
@@ -161,7 +161,10 @@ i5-8250U protsessorida bitta bahoning o'lchangan vaqti:
 
 <table style="text-align: center">
 <tr><th nowrap>Sozlama</th><th width="13%">Standart</th><th width="87%">Ma'nosi</th></tr>
-<tr><td nowrap><code>--preset</code></td><td width="13%">—</td><td width="87%"><code>telefon</code> / <code>noutbuk</code> / <code>gpu</code> / <code>xl</code></td></tr>
+<tr><td nowrap><code>--n-layers</code> / <code>--d-model</code> / <code>--n-heads</code></td><td width="13%">6 / 256 / 8</td><td width="87%">Model o'lchami: istalgan qatlam soni va kenglik</td></tr>
+<tr><td nowrap><code>--precision</code></td><td width="13%">auto</td><td width="87%"><code>auto</code> / <code>fp32</code> / <code>fp16</code> / <code>bf16</code>. <code>auto</code>: bf16 ni qo'llovchi GPU (A100, H100, L4) da bf16, boshqa GPU (T4) da fp16, CPU da fp32</td></tr>
+<tr><td nowrap><code>--device</code></td><td width="13%">cuda / cpu</td><td width="87%">Qurilma: <code>cuda</code>, <code>cuda:1</code>, <code>cpu</code></td></tr>
+<tr><td nowrap><code>--batch-size</code> / <code>--auto-batch</code></td><td width="13%">512</td><td width="87%">Partiya hajmi; <code>--auto-batch</code> GPU xotirasiga sig'adiganini o'zi tanlaydi</td></tr>
 <tr><td nowrap><code>--hours</code></td><td width="13%">12</td><td width="87%">Jami budjet (hamma sessiyalar birga). LR va bosqich jadvallari shunga moslanadi</td></tr>
 <tr><td nowrap><code>--session-hours</code></td><td width="13%">—</td><td width="87%">Shu sessiyada ishlash vaqti, keyin toza to'xtaydi (Colab kabi joylar uchun)</td></tr>
 <tr><td nowrap><code>--init</code></td><td width="13%">—</td><td width="87%">Yangi trening shu checkpoint og'irliklaridan boshlanadi</td></tr>
@@ -240,7 +243,7 @@ Brauzerdan qadam-baqadam yo'l (sessiya, Drive, trening, to'xtatish) README oxiri
 
 ```bash
 python tools/run.py telefon --backup /kaggle/working/telefon --tablebase /kaggle/working/tb4.bin -- \
-  --preset telefon --teacher-frac 1 --teacher-dir /kaggle/input/chess-dataset/qism_02
+  --n-layers 6 --d-model 256 --n-heads 8 --teacher-frac 1 --teacher-dir /kaggle/input/chess-dataset/qism_02
 ```
 
 Notebook sozlamalarida internetni yoqing (Rust va kutubxonalar o'rnatiladi). `/kaggle/working`
@@ -255,7 +258,7 @@ qilib ulang va undagi zaxirani `--backup` papkasiga nusxalang. 2 ta T4 bo'lsa:
 ```bash
 git clone <repo-url> chess_ai && cd chess_ai
 python tools/run.py telefon --backup /workspace/zaxira/telefon --hours 20 --tablebase tb4.bin -- \
-  --preset telefon --teacher-dir /workspace/CHESS_DATASET/qism_02
+  --n-layers 6 --d-model 256 --n-heads 8 --teacher-dir /workspace/CHESS_DATASET/qism_02
 ```
 
 `--backup` ni doimiy diskka (network volume, biriktirilgan disk) qo'ying. Arzon "spot"
@@ -265,7 +268,7 @@ keyin chiqiladi. Qayta ishga tushirishda xuddi shu buyruq.
 <summary><b>Lokal kompyuter</b></summary>
 
 ```bash
-python tools/run.py sinov --backup ~/chess_zaxira/sinov --hours 1 -- --preset telefon --device cpu
+python tools/run.py sinov --backup ~/chess_zaxira/sinov --hours 1 -- --n-layers 6 --d-model 256 --n-heads 8 --device cpu
 ```
 
 
@@ -346,7 +349,7 @@ sequenceDiagram
 ```
 chess_ai/
 ├── train.py          # trening: bosqichlar, partiyalar, checkpoint, o'lchov
-├── config.py         # buyruq sozlamalari, qurilma presetlari, tekshiruvlar
+├── config.py         # buyruq sozlamalari, aniqlik tanlovi, tekshiruvlar
 ├── schedules.py      # LR, ustoz ulushi, harorat, bufer hajmi jadvallari
 ├── checkpoint.py     # xavfsiz saqlash / yuklash, summa, davom etish
 ├── network.py        # Transformer tarmoq, ONNX eksport
@@ -468,7 +471,7 @@ files.upload()
 # 1-bosqich: ustozdan o'rganish (darslik qismlari, har biriga soat)
 !python tools/run.py ustoz \
 --backup /content/drive/MyDrive/chess_ckpt/ustoz --tablebase /content/tb4.bin -- \
---preset telefon --teacher-frac 1 \
+--n-layers 6 --d-model 256 --n-heads 8 --teacher-frac 1 \
 --batch-size 1024 --lr 3e-4 \
 --dataset /content/drive/MyDrive/CHESS_DATASET \
 --teacher-plan qism_02:2 qism_03:2 qism_04:1.5
@@ -476,7 +479,7 @@ files.upload()
 # 2-bosqich: self-play (1-bosqich modelidan davom etadi)
 !python tools/run.py selfplay \
 --backup /content/drive/MyDrive/chess_ckpt/selfplay --tablebase /content/tb4.bin --hours 10 -- \
---preset telefon --init /content/drive/MyDrive/chess_ckpt/ustoz/final.pt \
+--n-layers 6 --d-model 256 --n-heads 8 --init /content/drive/MyDrive/chess_ckpt/ustoz/final.pt \
 --teacher-dir /content/drive/MyDrive/CHESS_DATASET/qism_05 --teacher-frac 0 --teacher-mix 0.3 \
 --sims 300 --sims-final 600
 ```

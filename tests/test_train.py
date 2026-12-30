@@ -7,6 +7,7 @@ import torch
 import train
 import config
 import pytest
+import weakref
 import argparse
 import schedules
 import checkpoint
@@ -102,6 +103,24 @@ def test_validate_rejects_bad_arguments(bad):
     with pytest.raises(SystemExit):
         config.validate_args(_args(**bad), is_main=True)
 
+def test_model_size_and_precision_come_from_command_line():
+    a = config.build_parser().parse_args(["--n-layers", "9", "--d-model", "320", "--n-heads", "5", "--precision", "bf16"])
+    assert (a.n_layers, a.d_model, a.n_heads, a.precision) == (9, 320, 5, "bf16")
+    with pytest.raises(SystemExit):
+        config.build_parser().parse_args(["--preset", "noutbuk"])
+
+@pytest.mark.parametrize("precision", ["auto", "fp32", "fp16", "bf16"])
+def test_resolve_precision_on_cpu_is_fp32(precision):
+    assert config.resolve_precision(precision, "cpu") == (False, torch.float32)
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA kerak")
+def test_resolve_precision_on_gpu():
+    assert config.resolve_precision("fp32", "cuda") == (False, torch.float32)
+    assert config.resolve_precision("fp16", "cuda") == (True, torch.float16)
+    assert config.resolve_precision("bf16", "cuda") == (True, torch.bfloat16)
+    want = torch.bfloat16 if torch.cuda.get_device_capability()[0] >= 8 else torch.float16
+    assert config.resolve_precision("auto", "cuda") == (True, want)
+
 def test_validate_accepts_sane_arguments():
     a = _args()
     config.validate_args(a, is_main=True)
@@ -120,7 +139,7 @@ def _tiny_train_args(**kw):
     base = {
         "train_steps": 4, "batch_size": 4, "accum_steps": 1, "lr": 1e-3, "lr_min": 1e-5,
         "warmup_steps": 0, "grad_clip": 1.0, "policy_weight": 1.0, "value_weight": 1.0,
-        "label_smoothing": 0.0, "no_amp": True, "amp_dtype": "fp16",
+        "label_smoothing": 0.0, "precision": "fp32",
         "value_blend": 0.7, "wdl_smoothing": 0.02, "mlh_weight": 0.1,
         "tb_distill_frac": 0.0, "tb_distill_pool": 0,
     }
@@ -354,7 +373,7 @@ def test_train_phase_retries_fp16_overflow_in_fp32(capsys):
     net = ChessNet(d_model=32, n_layers=1, n_heads=4).cuda()
     opt = torch.optim.AdamW(train.param_groups(net, 1e-4), lr=1e-3)
     scaler = torch.amp.GradScaler("cuda")
-    args = _tiny_train_args(train_steps=20, no_amp=False)
+    args = _tiny_train_args(train_steps=20, precision="fp16")
     ploss, wloss, macc, wacc, mloss, step = train.train_phase(
         _InfUnderAutocast(net), net, opt, scaler, _tiny_buffer(), args,
         np.random.default_rng(0), None, 0, 0.0, "cuda", None, None, steps=args.train_steps,
@@ -363,6 +382,37 @@ def test_train_phase_retries_fp16_overflow_in_fp32(capsys):
     assert math.isfinite(ploss) and math.isfinite(wloss) and math.isfinite(mloss)
     assert all(torch.isfinite(p).all() for p in net.parameters())
     assert "fp32 da qayta hisoblandi" in capsys.readouterr().out
+
+class _NanOnceThenWatch(torch.nn.Module):
+    def __init__(self, inner):
+        super().__init__()
+        self.inner = inner
+        self.calls = 0
+        self.nan_ref = None
+        self.alive = []
+
+    def forward(self, x, with_av=False):
+        self.calls += 1
+        if self.nan_ref is not None:
+            self.alive.append(self.nan_ref() is not None)
+            self.nan_ref = None
+        out = self.inner(x, with_av=with_av)
+        if self.calls == 2:
+            bad = out[0] * float("nan")
+            self.nan_ref = weakref.ref(bad)
+            return (bad, *out[1:])
+        return out
+
+def test_train_phase_frees_graph_of_skipped_nonfinite_step():
+    net = ChessNet(d_model=32, n_layers=1, n_heads=4)
+    opt = torch.optim.AdamW(train.param_groups(net, 1e-4), lr=1e-3)
+    scaler = torch.amp.GradScaler("cuda", enabled=False)
+    args = _tiny_train_args(train_steps=4)
+    model = _NanOnceThenWatch(net)
+    *_, step = train.train_phase(model, net, opt, scaler, _tiny_buffer(), args,
+                                 np.random.default_rng(0), None, 0, 0.0, "cpu", None, None, steps=args.train_steps)
+    assert step == 3
+    assert model.alive == [False]
 
 class _AlwaysOOM(torch.nn.Module):
     def __init__(self, inner):
@@ -667,7 +717,7 @@ def test_selfplay_plies_left_is_never_the_unknown_sentinel():
 def _tiny_run(tmp_path, *extra):
     import sys as _sys
     script = os.path.join(os.path.dirname(os.path.abspath(train.__file__)), "train.py")
-    cmd = [_sys.executable, script, "--device", "cpu", "--no-amp", "--no-compile",
+    cmd = [_sys.executable, script, "--device", "cpu", "--precision", "fp32", "--no-compile",
            "--d-model", "32", "--n-layers", "1", "--n-heads", "4",
            "--iterations", "1", "--games-per-iter", "2", "--parallel", "2",
            "--sims", "8", "--sims-final", "8", "--replay-ratio", "1",
