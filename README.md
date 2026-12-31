@@ -130,7 +130,7 @@ O'z darsliklaringizni Hugging Face'ga chiqarish (teskari yo'nalish):
 
 ```bash
 python tools/hf_dataset.py export CHESS_DATASET CHESS_DATASET_HF
-hf upload-large-folder FOYDALANUVCHI/NOM --repo-type dataset CHESS_DATASET_HF
+hf upload FOYDALANUVCHI/NOM CHESS_DATASET_HF . --repo-type dataset
 ```
 
 `export` ichida `valid/` bor har bir papkani bitta qism deb oladi va ularni alifbo tartibida
