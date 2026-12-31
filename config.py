@@ -59,9 +59,9 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--teacher-frac", type=float, default=1.0, help="Budjetning shu qismida model faqat ustozdan o'rganadi (teacher.py). " "Ustoz darslari bo'lmasa ta'siri yo'q")
     g.add_argument("--teacher-mix", type=float, default=0.5, help="--teacher-frac dan keyingi davrda partiyadagi ustoz ulushi " "boshlanishi; budjet oxirida 0 gacha chiziqli tushadi " "(0 = ustoz faqat --teacher-frac davrida)")
     g.add_argument("--teacher-positions", type=int, default=30_000_000, help="Xotiradagi eng ko'p ustoz darsi (har biri ~60 bayt)")
-    g.add_argument("--teacher-dir", default=None, metavar="PAPKA", help="Ustoz darslari shu papkadan o'qiladi (masalan CHESS_DATASET/qism_02, ichida " "valid/ bilan). Faqat o'qiladi, checkpoint zaxirasiga nusxalanmaydi")
+    g.add_argument("--teacher-dir", default=None, metavar="PAPKA", help="Ustoz darslari shu papkadan o'qiladi (masalan CHESS_DATASET/part-02, ichida " "valid/ bilan). Faqat o'qiladi, checkpoint zaxirasiga nusxalanmaydi")
     g.add_argument("--dataset", default=None, metavar="PAPKA", help="--teacher-plan dagi qismlar shu papka ichidan olinadi")
-    g.add_argument("--teacher-plan", nargs="+", default=None, metavar="QISM:SOAT", help="Darslik qismlari navbati: qism_02:2 qism_03:2 = 2 soat qism_02, keyin 2 soat " "qism_03. Jami vaqt (--hours) shundan olinadi. Navbatdagi qism hali yo'q " "bo'lsa, joriysi davom etadi va har iteratsiyada qayta tekshiriladi")
+    g.add_argument("--teacher-plan", nargs="+", default=None, metavar="QISM:SOAT", help="Darslik qismlari navbati: part-02:2 part-03:2 = 2 soat part-02, keyin 2 soat " "part-03. Jami vaqt (--hours) shundan olinadi. Navbatdagi qism hali yo'q " "bo'lsa, joriysi davom etadi va har iteratsiyada qayta tekshiriladi")
     g.add_argument("--av-files", nargs="*", default=[], metavar="BAG", help="ChessBench action-value fayllari (.bag yoki .bag.zst). Har sessiyada " "shu fayllardan o'qiladi, checkpoint zaxirasiga yozilmaydi")
     g.add_argument("--av-frac", type=float, default=0.0, help="Partiyaning shu ulushi ChessBench yozuvlari: ular faqat yurish bahosi " "boshini o'qitadi (0 = o'chiq, bosh ham qo'shilmaydi)")
     g.add_argument("--av-positions", type=int, default=20_000_000, help="Xotiradagi eng ko'p ChessBench yozuvi (har biri ~66 bayt)")
@@ -112,7 +112,7 @@ def teacher_stages(args) -> list[tuple[str, float]]:
         except ValueError:
             h = 0.0
         if not name or not h > 0:
-            raise SystemExit(f"--teacher-plan: '{item}' QISM:SOAT ko'rinishida bo'lsin " f"(masalan qism_02:2)")
+            raise SystemExit(f"--teacher-plan: '{item}' QISM:SOAT ko'rinishida bo'lsin " f"(masalan part-02:2)")
         end += h
         path = name if os.path.isabs(name) or not args.dataset else os.path.join(args.dataset, name)
         stages.append((path, end))

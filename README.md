@@ -32,7 +32,8 @@ ochiq Stockfish baholaridan (ustoz darslari), keyin o'zi bilan o'ynab (self-play
 flowchart LR
     subgraph U["1. Ustoz bosqichi"]
         L[("Lichess eval DB<br/>~415 mln pozitsiya<br/>Stockfish baholari")] --> T["teacher.py<br/>Rust EvalStream"]
-        T --> D[("Darslik qismlari<br/>qism_01 … qism_14")]
+        T --> D[("Darslik qismlari<br/>part-01 … part-14")]
+        HF[("Hugging Face<br/>Parquet")] -- "tools/hf_dataset.py import" --> D
     end
     subgraph S["2. Self-play bosqichi"]
         M["MCTS<br/>(Rust)"] <--> N["Tarmoq<br/>(PyTorch)"]
@@ -93,6 +94,47 @@ bepul va CPU'da bajariladi.
   taslimsiz oxirigacha o'ynaladi va noto'g'ri taslim darajasi o'lchanadi.
 - **Self-play bufer** hajmi jami yaratilgan pozitsiyalar bilan sekin o'sadi (KataGo formulasi).
 - **Tablebase o'qituvchi:** 4 va undan kam dona qolganda natija aniq ma'lum, o'yin matgacha ko'rsatiladi.
+
+## 📦 Dataset: Hugging Face
+
+Ustoz darslari (414.9 mln pozitsiya, Stockfish baholari) Hugging Face'da ochiq turadi:
+[mr-ikromov/chess-stockfish-lessons](https://huggingface.co/datasets/mr-ikromov/chess-stockfish-lessons)
+(11 GB, CC0). Format Parquet: uni `datasets`, pandas va boshqa kutubxonalar o'qiydi. Trening esa
+tezlik uchun o'z ixcham formatida (`.chunk`, ~60 bayt/dars) ishlaydi. `tools/hf_dataset.py` ikkisi
+orasida o'giradi, darslar bayt-bayt bir xil tiklanadi.
+
+```bash
+pip install -U huggingface_hub
+hf download mr-ikromov/chess-stockfish-lessons --repo-type dataset --local-dir HF_DATASET
+python tools/hf_dataset.py import HF_DATASET CHESS_DATASET
+python tools/run.py ustoz --backup ZAXIRA --tablebase tb4.bin -- \
+  --n-layers 6 --d-model 256 --n-heads 8 \
+  --dataset CHESS_DATASET --teacher-plan part-01:2 part-02:2
+```
+
+Faqat bir qism kerak bo'lsa, yuklashga `--include "data/train/part-01-*" --include "data/validation/*"`
+qo'shing. Import har qismni alohida yozadi (`part-01/`: bo'laklar, `valid/`, `soni.json`), uzilsa
+tayyor qismlar qayta yozilmaydi. Tezligi ~1 mln dars / 11 soniya (bitta qism ~5 daqiqa).
+
+<table style="text-align: center">
+<tr><th nowrap>Ustun</th><th width="100%">Ma'nosi</th></tr>
+<tr><td nowrap><code>fen</code></td><td width="100%">Pozitsiya</td></tr>
+<tr><td nowrap><code>best_move</code></td><td width="100%">Stockfish'ning eng yaxshi yurishi (UCI: <code>e2e4</code>, <code>e7e8q</code>)</td></tr>
+<tr><td nowrap><code>moves</code>, <code>probs</code></td><td width="100%">Tahlil qilingan yurishlar va ularning ehtimoli (yig'indisi 1)</td></tr>
+<tr><td nowrap><code>value</code></td><td width="100%">Yuradigan tomon uchun kutilgan natija, -1 … +1</td></tr>
+<tr><td nowrap><code>wdl</code></td><td width="100%">Eng ehtimolli natija: <code>win</code>, <code>draw</code>, <code>loss</code></td></tr>
+<tr><td nowrap><code>mate_plies</code></td><td width="100%">Majburiy matgacha yarim yurishlar, mat bo'lmasa bo'sh</td></tr>
+</table>
+
+O'z darsliklaringizni Hugging Face'ga chiqarish (teskari yo'nalish):
+
+```bash
+python tools/hf_dataset.py export CHESS_DATASET CHESS_DATASET_HF
+hf upload-large-folder FOYDALANUVCHI/NOM --repo-type dataset CHESS_DATASET_HF
+```
+
+`export` ichida `valid/` bor har bir papkani bitta qism deb oladi va ularni alifbo tartibida
+`part-01`, `part-02` … deb nomlaydi. Dataset kartasini (`README.md`) yuklashdan oldin papkaga qo'ying.
 
 ---
 
@@ -171,7 +213,7 @@ O'lcham kodga qotirilmagan, buyruqdan olinadi. Namunalar va i5-8250U protsessori
 <tr><td nowrap><code>--teacher-frac</code></td><td width="13%">1.0</td><td width="87%">Budjetning qancha qismi faqat ustoz bilan</td></tr>
 <tr><td nowrap><code>--teacher-mix</code></td><td width="13%">0.5</td><td width="87%">Undan keyingi aralash davrdagi ustoz ulushi, oxirida 0 gacha tushadi</td></tr>
 <tr><td nowrap><code>--teacher-dir</code></td><td width="13%">—</td><td width="87%">Ustoz darslari papkasi (faqat o'qiladi, checkpoint'ga nusxalanmaydi)</td></tr>
-<tr><td nowrap><code>--dataset</code> + <code>--teacher-plan</code></td><td width="13%">—</td><td width="87%">Qismlar navbati: <code>qism_02:2 qism_03:2 …</code></td></tr>
+<tr><td nowrap><code>--dataset</code> + <code>--teacher-plan</code></td><td width="13%">—</td><td width="87%">Qismlar navbati: <code>part-02:2 part-03:2 …</code></td></tr>
 <tr><td nowrap><code>--teacher-positions</code></td><td width="13%">30 M</td><td width="87%">Xotiradagi eng ko'p ustoz darsi (~60 bayt har biri)</td></tr>
 <tr><td nowrap><code>--sims</code> / <code>--sims-final</code></td><td width="13%">300</td><td width="87%">Self-play MCTS simulyatsiyasi</td></tr>
 <tr><td nowrap><code>--tablebase</code></td><td width="13%">—</td><td width="87%">3–4 donali tablebase fayli</td></tr>
@@ -243,7 +285,7 @@ Brauzerdan qadam-baqadam yo'l (sessiya, Drive, trening, to'xtatish) README oxiri
 
 ```bash
 python tools/run.py telefon --backup /kaggle/working/telefon --tablebase /kaggle/working/tb4.bin -- \
-  --n-layers 6 --d-model 256 --n-heads 8 --teacher-frac 1 --teacher-dir /kaggle/input/chess-dataset/qism_02
+  --n-layers 6 --d-model 256 --n-heads 8 --teacher-frac 1 --teacher-dir /kaggle/input/chess-dataset/part-02
 ```
 
 Notebook sozlamalarida internetni yoqing (Rust va kutubxonalar o'rnatiladi). `/kaggle/working`
@@ -258,7 +300,7 @@ qilib ulang va undagi zaxirani `--backup` papkasiga nusxalang. 2 ta T4 bo'lsa:
 ```bash
 git clone <repo-url> chess_ai && cd chess_ai
 python tools/run.py telefon --backup /workspace/zaxira/telefon --hours 20 --tablebase tb4.bin -- \
-  --n-layers 6 --d-model 256 --n-heads 8 --teacher-dir /workspace/CHESS_DATASET/qism_02
+  --n-layers 6 --d-model 256 --n-heads 8 --teacher-dir /workspace/CHESS_DATASET/part-02
 ```
 
 `--backup` ni doimiy diskka (network volume, biriktirilgan disk) qo'ying. Arzon "spot"
@@ -364,6 +406,7 @@ chess_ai/
 │   ├── duel.py       # ikki model o'yini
 │   ├── ema.py        # yakuniy (EMA) og'irliklarni ajratish
 │   ├── av_eval.py    # ChessBench'da yurish aniqligi
+│   ├── hf_dataset.py # darsliklar ↔ Hugging Face (Parquet)
 │   └── run.py        # istalgan xizmatda: sozlash, zaxira, davom etish, o'lchov
 ├── data/openings.txt # o'lchov uchun muvozanatli debyutlar
 ├── rust_engine/      # Rust dvigatel (PyO3 modul: chess_engine_rs)
@@ -474,13 +517,13 @@ files.upload()
 --n-layers 6 --d-model 256 --n-heads 8 --teacher-frac 1 \
 --batch-size 1024 --lr 3e-4 \
 --dataset /content/drive/MyDrive/CHESS_DATASET \
---teacher-plan qism_02:2 qism_03:2 qism_04:1.5
+--teacher-plan part-02:2 part-03:2 part-04:1.5
 
 # 2-bosqich: self-play (1-bosqich modelidan davom etadi)
 !python tools/run.py selfplay \
 --backup /content/drive/MyDrive/chess_ckpt/selfplay --tablebase /content/tb4.bin --hours 10 -- \
 --n-layers 6 --d-model 256 --n-heads 8 --init /content/drive/MyDrive/chess_ckpt/ustoz/final.pt \
---teacher-dir /content/drive/MyDrive/CHESS_DATASET/qism_05 --teacher-frac 0 --teacher-mix 0.3 \
+--teacher-dir /content/drive/MyDrive/CHESS_DATASET/part-05 --teacher-frac 0 --teacher-mix 0.3 \
 --sims 300 --sims-final 600
 ```
 

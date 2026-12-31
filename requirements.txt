@@ -1,6 +1,7 @@
 numpy
 torch
 psutil
+pyarrow
 
 maturin
 
