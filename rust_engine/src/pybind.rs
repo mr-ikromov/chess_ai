@@ -474,6 +474,54 @@ impl EvalStream {
     }
 }
 
+#[pyclass]
+struct Lessons {
+    ready: std::collections::VecDeque<crate::replay::Sample>,
+    #[pyo3(get)]
+    bad: usize,
+}
+
+#[pymethods]
+impl Lessons {
+    #[new]
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        py: Python<'_>,
+        fen_offsets: numpy::PyReadonlyArray1<i32>,
+        fens: numpy::PyReadonlyArray1<u8>,
+        move_lists: numpy::PyReadonlyArray1<i32>,
+        move_offsets: numpy::PyReadonlyArray1<i32>,
+        moves: numpy::PyReadonlyArray1<u8>,
+        prob_lists: numpy::PyReadonlyArray1<i32>,
+        probs: numpy::PyReadonlyArray1<f32>,
+        values: numpy::PyReadonlyArray1<f32>,
+        wdl: numpy::PyReadonlyArray1<u8>,
+        mates: numpy::PyReadonlyArray1<u16>,
+    ) -> PyResult<Self> {
+        let columns = crate::lessons::Columns {
+            fen_offsets: fen_offsets.as_slice()?,
+            fens: fens.as_slice()?,
+            move_lists: move_lists.as_slice()?,
+            move_offsets: move_offsets.as_slice()?,
+            moves: moves.as_slice()?,
+            prob_lists: prob_lists.as_slice()?,
+            probs: probs.as_slice()?,
+            values: values.as_slice()?,
+            wdl: wdl.as_slice()?,
+            mates: mates.as_slice()?,
+        };
+        let (samples, bad) = py.allow_threads(|| crate::lessons::lessons(&columns));
+        Ok(Lessons {
+            ready: samples.into(),
+            bad,
+        })
+    }
+
+    fn __len__(&self) -> usize {
+        self.ready.len()
+    }
+}
+
 #[pyfunction]
 fn count_records(dir: &str) -> PyResult<std::collections::HashMap<&'static str, usize>> {
     let n = crate::replay::count_records(std::path::Path::new(dir))?;
@@ -565,6 +613,14 @@ impl Replay {
         n: usize,
     ) -> PyResult<usize> {
         let batch: Vec<_> = stream.ready.drain(..n.min(stream.ready.len())).collect();
+        let inner = &mut self.inner;
+        py.allow_threads(|| inner.push(1, &batch))
+            .map_err(value_err)?;
+        Ok(batch.len())
+    }
+
+    fn push_lessons(&mut self, py: Python<'_>, lessons: &mut Lessons, n: usize) -> PyResult<usize> {
+        let batch: Vec<_> = lessons.ready.drain(..n.min(lessons.ready.len())).collect();
         let inner = &mut self.inner;
         py.allow_threads(|| inner.push(1, &batch))
             .map_err(value_err)?;
@@ -948,6 +1004,7 @@ fn chess_engine_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Searcher>()?;
     m.add_class::<Tablebase>()?;
     m.add_class::<EvalStream>()?;
+    m.add_class::<Lessons>()?;
     m.add_function(wrap_pyfunction!(count_records, m)?)?;
     m.add_class::<MatchGames>()?;
     m.add_class::<Replay>()?;

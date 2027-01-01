@@ -16,6 +16,8 @@ pub mod game;
 
 pub mod labels;
 
+pub mod lessons;
+
 pub mod lichess;
 
 pub mod matchplay;

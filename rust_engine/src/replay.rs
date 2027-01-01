@@ -15,7 +15,7 @@ const NO_EP: u8 = 64;
 pub const SOURCES: usize = 5;
 pub const SOURCE_NAMES: [&str; SOURCES] = ["selfplay", "teacher", "stockfish", "tablebase", "av"];
 const PRUNABLE: [bool; SOURCES] = [true, false, false, true, true];
-const PERSIST: [bool; SOURCES] = [true, true, true, true, false];
+const PERSIST: [bool; SOURCES] = [true, false, true, true, false];
 
 #[derive(Clone, Debug)]
 pub struct Sample {
@@ -479,7 +479,7 @@ impl Replay {
         }
         all.sort_by_key(|c| (c.seq, c.rank));
         self.next_seq = self.next_seq.max(all.last().map_or(1, |c| c.seq + 1));
-        for source in 0..SOURCES {
+        for source in (0..SOURCES).filter(|&s| PERSIST[s]) {
             let mine: Vec<Chunk> = all
                 .iter()
                 .filter(|c| c.source == source)
@@ -1011,7 +1011,7 @@ mod tests {
         let all = only(&samples(4, 21));
         let mut r = Replay::new([1000; SOURCES]);
         r.push(0, &all[..100]).unwrap();
-        r.push(1, &all[100..130]).unwrap();
+        r.push(3, &all[100..130]).unwrap();
         assert_eq!(r.save(&dir, 0, u64::MAX).unwrap(), 130);
         assert_eq!(
             r.save(&dir, 0, u64::MAX).unwrap(),
@@ -1025,8 +1025,8 @@ mod tests {
         assert!(before.iter().all(|f| files(&dir).contains(f)));
         let mut back = Replay::new([1000; SOURCES]);
         let rep = back.load(&dir, 0, 1).unwrap();
-        assert_eq!(rep.loaded, [170, 30, 0, 0, 0]);
-        for s in 0..2 {
+        assert_eq!(rep.loaded, [170, 0, 0, 30, 0]);
+        for s in [0, 3] {
             assert_eq!(back.rings[s], r.rings[s]);
         }
         fs::write(dir.join("0000000009-r0-selfplay.tmp"), b"uzilgan").unwrap();
@@ -1060,7 +1060,7 @@ mod tests {
         let mut left = Replay::new([1000; SOURCES]);
         let rep = left.load(&dir, 0, 1).unwrap();
         assert_eq!(rep.corrupt.len(), 2);
-        assert_eq!(rep.loaded, [70, 30, 0, 0, 0]);
+        assert_eq!(rep.loaded, [70, 0, 0, 30, 0]);
         assert_eq!(
             files(&dir).iter().filter(|f| f.ends_with(".buzuq")).count(),
             2
@@ -1096,11 +1096,11 @@ mod tests {
     }
 
     #[test]
-    fn disk_limit_drops_old_selfplay_but_never_the_teacher() {
+    fn disk_limit_drops_old_selfplay_but_never_the_stockfish_lessons() {
         let dir = tmpdir("limit");
         let all = only(&samples(2, 31));
         let mut r = Replay::new([1000; SOURCES]);
-        r.push(1, &all[..20]).unwrap();
+        r.push(2, &all[..20]).unwrap();
         r.save(&dir, 0, u64::MAX).unwrap();
         let one = fs::metadata(dir.join(&files(&dir)[0])).unwrap().len();
         for part in all[20..120].chunks(20) {
@@ -1108,12 +1108,25 @@ mod tests {
             r.save(&dir, 0, one * 4).unwrap();
         }
         let names = files(&dir);
-        assert!(
-            names[0].contains("teacher"),
-            "ustoz ma'lumoti o'chirildi: {names:?}"
-        );
+        assert!(names[0].contains("stockfish"), "{names:?}");
         assert!((2..=5).contains(&names.len()), "{names:?}");
         assert!(names.last().unwrap().starts_with("0000000006"), "{names:?}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn teacher_lessons_are_never_written_or_read_back() {
+        let dir = tmpdir("teacher");
+        let all = only(&samples(2, 33));
+        let mut r = Replay::new([1000; SOURCES]);
+        r.push(1, &all[..20]).unwrap();
+        assert_eq!(r.save(&dir, 0, u64::MAX).unwrap(), 0);
+        assert!(files(&dir).is_empty(), "{:?}", files(&dir));
+        let data = chunk_bytes(1, r.rings[1].iter());
+        write_atomic(&dir.join(chunk_name(1, 0, 1)), &data).unwrap();
+        let mut back = Replay::new([1000; SOURCES]);
+        assert_eq!(back.load(&dir, 0, 1).unwrap().loaded[1], 0);
+        assert_eq!(back.len(1), 0);
         fs::remove_dir_all(&dir).unwrap();
     }
 

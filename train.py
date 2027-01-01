@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import json
 import math
 import time
 import torch
@@ -17,6 +16,7 @@ from safety import ThermalGuard
 import torch.nn.functional as F
 from evaluate import load_openings
 from inference import TorchEvaluator
+from lessons import LessonStream, validation
 from actors import ActorInbox, publish_model
 from concurrent.futures import ThreadPoolExecutor
 from config import parse_args, validate_args, resolve_precision
@@ -27,7 +27,6 @@ from schedules import (
     lr_at,
     progress_at,
     selfplay_window,
-    stage_at,
     teacher_share_at,
     temp_endgame_at,
 )
@@ -295,16 +294,6 @@ def load_replay(replay: rs.Replay, data_dir: str, rank: int = 0, world: int = 1)
     text = ", ".join(f"{name} {n:,}" for name, n in loaded if n)
     print(f"Pozitsiyalar yuklandi: {text}" if text else "Pozitsiyalar: hali yo'q")
 
-def lessons_ready(path: str, need_count: bool) -> bool:
-    if not os.path.isdir(os.path.join(path, "valid")):
-        return False
-    manifest = os.path.join(path, "soni.json")
-    if not os.path.exists(manifest):
-        return not need_count
-    with open(manifest, encoding="utf-8") as f:
-        want = json.load(f)["fayllar"]
-    return sum(name.endswith(".chunk") for name in os.listdir(path)) >= want
-
 def load_chessbench(replay: rs.Replay, files: list[str], cap: int, rank: int = 0, world: int = 1) -> None:
     t0, got, bad = time.time(), 0, 0
     for i, path in enumerate(files):
@@ -373,7 +362,7 @@ def prefetch(make, n: int):
                 pending = pool.submit(make)
             yield ready
 
-def train_phase(model, raw_net, optimizer, scaler, replay, args, rng, guard, global_step, progress, device, ema, logger=None, *, steps, value_blend=None, teacher_share=0.0):
+def train_phase(model, raw_net, optimizer, scaler, replay, args, rng, guard, global_step, progress, device, ema, logger=None, *, steps, value_blend=None, teacher_share=0.0, lessons=None):
     model.train()
     use_amp, amp_dtype = resolve_precision(args.precision, device)
     use_scaler = use_amp and amp_dtype == torch.float16
@@ -386,6 +375,8 @@ def train_phase(model, raw_net, optimizer, scaler, replay, args, rng, guard, glo
     oom = 0
     counts = batch_counts(args, replay, teacher_share)
     def next_batch():
+        if lessons is not None and counts["teacher"]:
+            lessons.feed(replay, counts["teacher"])
         return replay.batch(int(rng.integers(2**63)), **counts, mirror=MIRROR_PROB, hide_history=HIDE_HISTORY_PROB)
     optimizer.zero_grad(set_to_none=True)
     for step, batch in enumerate(prefetch(next_batch, steps)):
@@ -688,28 +679,13 @@ def main() -> None:
                 print(f"OGOHLANTIRISH: ONNX eksport ishlamadi ({e}); trening davom etadi.")
     if is_ddp:
         torch.distributed.barrier()
-    stages = args.teacher_stages
-    stage_ends = [end for _, end in stages]
-    stage = None
-    warned_stages: set[int] = set()
-    def use_stage(i: int) -> bool:
-        nonlocal stage
-        path = stages[i][0]
-        if not lessons_ready(path, need_count=bool(args.teacher_plan)):
-            return False
-        if stage is not None:
-            replay.set_capacity("teacher", 0)
-            replay.set_capacity("teacher", args.teacher_positions)
-        load_replay(replay, path, rank, world_size)
-        stage = i
-        return True
-    if stages:
-        want = stage_at(stage_ends, hours_before)
-        if not any(use_stage(i) for i in range(want, -1, -1)):
-            raise SystemExit(f"Darslik qismlaridan birortasi ham topilmadi: {stages[0][0]}")
-        if is_main and len(stages) > 1:
-            plan = ", ".join(f"{os.path.basename(p)} {end:g} soatgacha" for p, end in stages)
-            print(f"Darslik rejasi: {plan}")
+    has_teacher = args.lessons is not None and (args.teacher_frac > 0.0 or args.teacher_mix > 0.0)
+    stream = None
+    if has_teacher:
+        stream = LessonStream(args.lessons, args.lessons_files, os.path.join(args.ckpt_dir, f"darslik-{rank}.json"), args.seed, args.lesson_reuse, rank, world_size)
+        stream.fill(replay)
+        if is_main:
+            print(f"Darsliklar: {args.lessons} ({len(stream.paths)} fayl), bufer {replay.size('teacher'):,} dars | {stream.where()}")
     load_replay(replay, data_dir, rank, world_size)
     if selfplay_total is None:
         selfplay_total = replay.size() * world_size
@@ -722,15 +698,9 @@ def main() -> None:
         win, draw, loss = replay.push_tablebase(tb_teacher, missing, 4, args.seed + rank)
         print(f"[tb-distill] {win + draw + loss:,} pozitsiya | yutuq {win:,} durang {draw:,} "
               f"mag'lubiyat {loss:,} | har partiyada {args.tb_distill_frac:.0%}")
-    has_teacher = replay.size("teacher") > 0 and (args.teacher_frac > 0.0 or args.teacher_mix > 0.0)
-    if is_ddp:
-        t = torch.tensor([float(has_teacher)], device=device)
-        torch.distributed.all_reduce(t, op=torch.distributed.ReduceOp.MIN)
-        has_teacher = t.item() > 0.5
-    valid = rs.Replay(1, teacher=20_000)
-    valid.load(os.path.join(stages[stage][0] if stages else data_dir, "valid"))
+    valid = validation(args.lessons) if has_teacher and is_main else rs.Replay(1)
     if is_main and not has_teacher:
-        print("Ustoz darslari yo'q: model noldan, self-play bilan o'rganadi " "(ustoz uchun avval teacher.py).")
+        print("Ustoz darslari yo'q: model noldan, self-play bilan o'rganadi (ustoz uchun --lessons).")
     print(f"Model parametrlari: {raw_net.num_params():,} | batch-size {args.batch_size}" f"{f' x {args.accum_steps} accum' if args.accum_steps > 1 else ''}")
     cand_net = ChessNet(**raw_net.hparams).to(device)
     eval_cand = TorchEvaluator(cand_net, device, use_amp=use_amp, amp_dtype=amp_dtype)
@@ -738,7 +708,12 @@ def main() -> None:
     def save_data() -> None:
         warn_low_disk(args.ckpt_dir, 500)
         replay.save(data_dir, rank, int(args.data_disk_gb * 1e9 / world_size))
+    def save_lessons() -> None:
+        if stream is not None:
+            stream.save()
     def _cleanup() -> None:
+        if stream is not None:
+            stream.close()
         try:
             save_data()
         except Exception as e:
@@ -849,29 +824,19 @@ def main() -> None:
             elif is_main:
                 print(f"\nSessiya vaqti tugadi ({args.session_hours:g} soat). Shu buyruq bilan " f"davom ettiring: {hours_now():.2f}/{args.hours:g} soat bajarildi.")
             break
-        if stages and (want := stage_at(stage_ends, hours_now())) != stage:
-            name = os.path.basename(stages[want][0])
-            if use_stage(want):
-                if is_main:
-                    print(f"\n=== Darslik almashdi: {name}, {replay.size('teacher'):,} dars " f"({hours_now():.2f} soatda) ===")
-            elif is_main and want not in warned_stages:
-                warned_stages.add(want)
-                print(f"OGOHLANTIRISH: {name} hali to'liq emas (valid/ yoki soni.json dagi bo'laklar yo'q); "
-                f"{os.path.basename(stages[stage][0])} bilan davom etiladi, keyingi "
-                f"iteratsiyalarda qayta tekshiriladi.")
         teacher_share = (teacher_share_at(progress, args.teacher_frac, args.teacher_mix) if has_teacher else 0.0)
         if teacher_share == 1.0:
             t0 = time.time()
             if is_main:
                 print(f"\n=== Iteratsiya {it + 1} | {progress:.1%} | {hours_now():.2f}/{args.hours:g} "
-                f"soat | ustozdan o'rganish, {replay.size('teacher'):,} dars ===")
+                f"soat | ustozdan o'rganish | {stream.where()} ===")
             guard.wait_if_hot()
             if tb_teacher is not None and args.tb_distill_frac > 0.0 and it > start_iter:
                 replay.push_tablebase(tb_teacher, args.tb_distill_pool, 4, args.seed + rank + 1000 * (it + 1))
             *losses, global_step = train_phase(
                 net, raw_net, optimizer, scaler, replay, args, rng, guard, global_step, progress,
                 device, ema, logger if is_main else None, steps=args.teacher_steps * args.accum_steps,
-                teacher_share=1.0,
+                teacher_share=1.0, lessons=stream,
             )
             if is_main:
                 candidate()
@@ -880,6 +845,7 @@ def main() -> None:
                     best_score = score
                     save_best(it)
                 save_latest(it)
+            save_guard("darslik holati", save_lessons)
             save_guard("pozitsiyalar", save_data)
             if is_ddp:
                 torch.distributed.barrier()
@@ -948,7 +914,7 @@ def main() -> None:
             m_ploss, m_wloss, m_macc, m_wacc, m_mloss, global_step = train_phase(
                 net, raw_net, optimizer, scaler, replay, args, rng, guard,
                 global_step, progress, device, ema, logger if is_main else None,
-                steps=steps, value_blend=eff_blend, teacher_share=teacher_share,
+                steps=steps, value_blend=eff_blend, teacher_share=teacher_share, lessons=stream,
             )
         elif is_main and not should_train:
             print(f"        buffer kichik ({replay.size():,}/{args.min_buffer:,}) — " f"trening o'tkazib yuborildi")
@@ -957,7 +923,7 @@ def main() -> None:
             *_, global_step = train_phase(
                 net, raw_net, optimizer, scaler, replay, args, rng, guard, global_step, progress,
                 device, ema, logger if is_main else None, steps=teacher_extra * args.accum_steps,
-                teacher_share=1.0,
+                teacher_share=1.0, lessons=stream,
             )
         if is_main and should_train:
             candidate()
@@ -981,6 +947,7 @@ def main() -> None:
                 f"sp_s={sp_secs:.0f} elapsed_h={elapsed_h:.2f}"
             )
             save_latest(it)
+        save_guard("darslik holati", save_lessons)
         save_guard("pozitsiyalar", save_data)
     if is_main:
         print("\nTugadi.")

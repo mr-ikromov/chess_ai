@@ -32,8 +32,8 @@ ochiq Stockfish baholaridan (ustoz darslari), keyin o'zi bilan o'ynab (self-play
 flowchart LR
     subgraph U["1. Ustoz bosqichi"]
         L[("Lichess eval DB<br/>~415 mln pozitsiya<br/>Stockfish baholari")] --> T["teacher.py<br/>Rust EvalStream"]
-        T --> D[("Darslik qismlari<br/>part-01 … part-14")]
-        HF[("Hugging Face<br/>Parquet")] -- "tools/hf_dataset.py import" --> D
+        T --> HF[("Hugging Face<br/>Parquet, 395 fayl")]
+        HF -- "oqim (lessons.py)" --> D["Aralashtirish buferi<br/>2 mln dars"]
     end
     subgraph S["2. Self-play bosqichi"]
         M["MCTS<br/>(Rust)"] <--> N["Tarmoq<br/>(PyTorch)"]
@@ -99,22 +99,36 @@ bepul va CPU'da bajariladi.
 
 Ustoz darslari (414.9 mln pozitsiya, Stockfish baholari) Hugging Face'da ochiq turadi:
 [mr-ikromov/chess-stockfish-lessons](https://huggingface.co/datasets/mr-ikromov/chess-stockfish-lessons)
-(11 GB, CC0). Format Parquet: uni `datasets`, pandas va boshqa kutubxonalar o'qiydi. Trening esa
-tezlik uchun o'z ixcham formatida (`.chunk`, ~60 bayt/dars) ishlaydi. `tools/hf_dataset.py` ikkisi
-orasida o'giradi, darslar bayt-bayt bir xil tiklanadi.
+(11 GB, CC0, Parquet). Trening ularni **oqim bilan** o'qiydi: datasetni yuklab olish, Drive'ga
+qo'yish yoki boshqa formatga o'girish kerak emas. Diskka hech narsa yozilmaydi.
 
 ```bash
-pip install -U huggingface_hub
-hf download mr-ikromov/chess-stockfish-lessons --repo-type dataset --local-dir HF_DATASET
-python tools/hf_dataset.py import HF_DATASET CHESS_DATASET
 python tools/run.py ustoz --backup ZAXIRA --tablebase tb4.bin -- \
-  --n-layers 6 --d-model 256 --n-heads 8 \
-  --dataset CHESS_DATASET --teacher-plan part-01:2 part-02:2
+  --n-layers 6 --d-model 256 --n-heads 8 --hours 10 \
+  --lessons mr-ikromov/chess-stockfish-lessons
 ```
 
-Faqat bir qism kerak bo'lsa, yuklashga `--include "data/train/part-01-*" --include "data/validation/*"`
-qo'shing. Import har qismni alohida yozadi (`part-01/`: bo'laklar, `valid/`, `soni.json`), uzilsa
-tayyor qismlar qayta yozilmaydi. Tezligi ~1 mln dars / 11 soniya (bitta qism ~5 daqiqa).
+```mermaid
+flowchart LR
+    HF[("Hugging Face<br/>data/train/*.parquet")] -- "fon oqimi: fayl + 8 blok oldindan" --> RS["Rust: Parquet ustunlari → darslar<br/>(barcha yadrolar)"]
+    RS --> B[("Aralashtirish buferi<br/>--teacher-positions")]
+    B -- "tasodifiy partiya" --> TR["train.py"]
+    TR -- "har iteratsiyada" --> ST[("darslik-0.json<br/>fayl, qator, aylana")]
+```
+
+- **Tartib:** fayllar har aylanada `--seed` bo'yicha aralashtiriladi, har biri blok-blok o'qiladi.
+  Qismlar tarkibi bir xil emas (masalan, `part-06` da g'alaba ko'proq), aralashtirish buni tekislaydi.
+- **Har dars necha marta:** `--lesson-reuse` (standart 1): qancha dars o'rganilsa, shuncha yangisi
+  oqimdan buferga qo'shiladi, eng eskisi chiqadi.
+- **Davom etish:** oqim joyi `latest.pt` ga emas, alohida `darslik-<rank>.json` ga yoziladi
+  (model fayliga tegmaydi). `tools/run.py` uni zaxiraga ham yozadi. Qayta ishga tushganda oqim
+  shu joydan davom etadi, bufer yangi darslar bilan to'ldiriladi.
+- **Tanlash:** `--lessons-files 'part-1[34]-*.parquet'` faqat shu fayllarni o'qiydi.
+- **Tezlik:** o'qish va o'girish ~150 000 dars/s (8 yadro), T4'da 12 qatlamli model ~1 000 dars/s
+  o'rganadi, ya'ni oqim GPU'ni kuttirmaydi.
+- **Lokal nusxa:** internet sekin bo'lsa yoki bir necha marta ishlatilsa, `--lessons` ga shu
+  tuzilishdagi papkani bering (`data/train`, `data/validation`):
+  `hf download mr-ikromov/chess-stockfish-lessons --repo-type dataset --local-dir HF_DATASET`.
 
 <table style="text-align: center">
 <tr><th nowrap>Ustun</th><th width="100%">Ma'nosi</th></tr>
@@ -126,15 +140,17 @@ tayyor qismlar qayta yozilmaydi. Tezligi ~1 mln dars / 11 soniya (bitta qism ~5 
 <tr><td nowrap><code>mate_plies</code></td><td width="100%">Majburiy matgacha yarim yurishlar, mat bo'lmasa bo'sh</td></tr>
 </table>
 
-O'z darsliklaringizni Hugging Face'ga chiqarish (teskari yo'nalish):
+O'z darsliklaringizni yaratish va Hugging Face'ga chiqarish:
 
 ```bash
-python tools/hf_dataset.py export CHESS_DATASET CHESS_DATASET_HF
-hf upload FOYDALANUVCHI/NOM CHESS_DATASET_HF . --repo-type dataset
+python teacher.py --positions 30000000 --out CHESS_DATASET
+hf upload FOYDALANUVCHI/NOM CHESS_DATASET . --repo-type dataset
 ```
 
-`export` ichida `valid/` bor har bir papkani bitta qism deb oladi va ularni alifbo tartibida
-`part-01`, `part-02` … deb nomlaydi. Dataset kartasini (`README.md`) yuklashdan oldin papkaga qo'ying.
+`teacher.py` Lichess baholarini to'g'ridan-to'g'ri shu tuzilishda yozadi: dastlabki 20 000 dars
+`data/validation/validation.parquet`, qolgani `data/train/part-XX-NNNN.parquet` (har biri ~1 mln).
+Uzilsa, `ustoz.json` dagi joydan davom etadi. Dataset kartasini (`README.md`) yuklashdan oldin
+papkaga qo'ying.
 
 ---
 
@@ -212,9 +228,10 @@ O'lcham kodga qotirilmagan, buyruqdan olinadi. Namunalar va i5-8250U protsessori
 <tr><td nowrap><code>--init</code></td><td width="13%">—</td><td width="87%">Yangi trening shu checkpoint og'irliklaridan boshlanadi</td></tr>
 <tr><td nowrap><code>--teacher-frac</code></td><td width="13%">1.0</td><td width="87%">Budjetning qancha qismi faqat ustoz bilan</td></tr>
 <tr><td nowrap><code>--teacher-mix</code></td><td width="13%">0.5</td><td width="87%">Undan keyingi aralash davrdagi ustoz ulushi, oxirida 0 gacha tushadi</td></tr>
-<tr><td nowrap><code>--teacher-dir</code></td><td width="13%">—</td><td width="87%">Ustoz darslari papkasi (faqat o'qiladi, checkpoint'ga nusxalanmaydi)</td></tr>
-<tr><td nowrap><code>--dataset</code> + <code>--teacher-plan</code></td><td width="13%">—</td><td width="87%">Qismlar navbati: <code>part-02:2 part-03:2 …</code></td></tr>
-<tr><td nowrap><code>--teacher-positions</code></td><td width="13%">30 M</td><td width="87%">Xotiradagi eng ko'p ustoz darsi (~60 bayt har biri)</td></tr>
+<tr><td nowrap><code>--lessons</code></td><td width="13%">—</td><td width="87%">Ustoz darslari: Hugging Face dataseti (<code>egasi/nomi</code>) yoki shu tuzilishdagi papka. Oqim bilan o'qiladi</td></tr>
+<tr><td nowrap><code>--lessons-files</code></td><td width="13%">*.parquet</td><td width="87%"><code>data/train</code> dan olinadigan fayllar andozasi</td></tr>
+<tr><td nowrap><code>--lesson-reuse</code></td><td width="13%">1.0</td><td width="87%">Har darsdan o'rtacha necha marta o'rganiladi</td></tr>
+<tr><td nowrap><code>--teacher-positions</code></td><td width="13%">2 M</td><td width="87%">Aralashtirish buferi: xotiradagi ustoz darslari (~60 bayt har biri)</td></tr>
 <tr><td nowrap><code>--sims</code> / <code>--sims-final</code></td><td width="13%">300</td><td width="87%">Self-play MCTS simulyatsiyasi</td></tr>
 <tr><td nowrap><code>--tablebase</code></td><td width="13%">—</td><td width="87%">3–4 donali tablebase fayli</td></tr>
 <tr><td nowrap><code>--av-files</code></td><td width="13%">—</td><td width="87%">ChessBench action-value fayllari (ixtiyoriy yurish bahosi boshi)</td></tr>
@@ -264,12 +281,11 @@ flowchart LR
 
 <table style="text-align: center">
 <tr><th nowrap>Sozlama</th><th width="100%">Ma'nosi</th></tr>
-<tr><td nowrap><code>--backup PAPKA</code></td><td width="100%">Doimiy saqlanadigan papka. Darslar (<code>teacher</code>) yozilmaydi, ular manbada bor</td></tr>
+<tr><td nowrap><code>--backup PAPKA</code></td><td width="100%">Doimiy saqlanadigan papka: checkpoint, self-play pozitsiyalari, <code>darslik-*.json</code>. Darslarning o'zi yozilmaydi, ular Hugging Face'da</td></tr>
 <tr><td nowrap><code>--work PAPKA</code></td><td width="100%">Tez lokal disk, standart <code>runs/NOM</code>. Unda holat bo'lsa, zaxiradan tiklanmaydi</td></tr>
-<tr><td nowrap><code>--hours</code></td><td width="100%">Jami vaqt (<code>--teacher-plan</code> berilsa kerak emas)</td></tr>
+<tr><td nowrap><code>--hours</code></td><td width="100%">Jami vaqt</td></tr>
 <tr><td nowrap><code>--sync-min</code></td><td width="100%">Zaxiraga yozish oralig'i, standart 10 daqiqa</td></tr>
 <tr><td nowrap><code>--tablebase FAYL</code></td><td width="100%">Yo'q bo'lsa <code>FAYL.zst</code> dan ochiladi yoki yaratiladi (~12 daqiqa)</td></tr>
-<tr><td nowrap><code>--ustoz PAPKA</code></td><td width="100%">Ustoz darslarini ish papkasiga nusxalash</td></tr>
 <tr><td nowrap><code>--av-shards 00000 …</code></td><td width="100%">ChessBench bo'laklarini yuklab olish (md5 tekshiriladi)</td></tr>
 <tr><td nowrap><code>--olchov --compare eski.pt</code></td><td width="100%">Oxirida duel va Stockfish zinapoyasi, natija <code>natija.txt</code> ga</td></tr>
 </table>
@@ -285,7 +301,7 @@ Brauzerdan qadam-baqadam yo'l (sessiya, Drive, trening, to'xtatish) README oxiri
 
 ```bash
 python tools/run.py telefon --backup /kaggle/working/telefon --tablebase /kaggle/working/tb4.bin -- \
-  --n-layers 6 --d-model 256 --n-heads 8 --teacher-frac 1 --teacher-dir /kaggle/input/chess-dataset/part-02
+  --n-layers 6 --d-model 256 --n-heads 8 --teacher-frac 1 --lessons mr-ikromov/chess-stockfish-lessons
 ```
 
 Notebook sozlamalarida internetni yoqing (Rust va kutubxonalar o'rnatiladi). `/kaggle/working`
@@ -300,7 +316,7 @@ qilib ulang va undagi zaxirani `--backup` papkasiga nusxalang. 2 ta T4 bo'lsa:
 ```bash
 git clone <repo-url> chess_ai && cd chess_ai
 python tools/run.py telefon --backup /workspace/zaxira/telefon --hours 20 --tablebase tb4.bin -- \
-  --n-layers 6 --d-model 256 --n-heads 8 --teacher-dir /workspace/CHESS_DATASET/part-02
+  --n-layers 6 --d-model 256 --n-heads 8 --lessons mr-ikromov/chess-stockfish-lessons
 ```
 
 `--backup` ni doimiy diskka (network volume, biriktirilgan disk) qo'ying. Arzon "spot"
@@ -324,7 +340,7 @@ python tools/run.py sinov --backup ~/chess_zaxira/sinov --hours 1 -- --n-layers 
 <tr><td nowrap><code>sinov_wdl</code></td><td width="62%">G'alaba / durang / mag'lubiyat bashoratining xatosi</td><td width="38%">⬇️ kamayishi</td></tr>
 <tr><td nowrap><code>sinov_yurish</code></td><td width="62%">Model eng yaxshi deb bilgan yurish Stockfish'ning eng yaxshisi bilan mos kelgan ulush</td><td width="38%">⬆️ oshishi</td></tr>
 <tr><td nowrap><code>steps</code>, <code>elapsed_h</code></td><td width="62%">Jami o'qitish qadamlari va o'tgan soat (hamma sessiyalar birga)</td><td width="38%">—</td></tr>
-<tr><td nowrap><code>Darslik almashdi</code></td><td width="62%"><code>--teacher-plan</code> bo'yicha keyingi qismga o'tildi</td><td width="38%">—</td></tr>
+<tr><td nowrap><code>Darsliklar: …</code></td><td width="62%">Oqim qayerda: fayl, o'qilgan darslar, nechanchi aylana</td><td width="38%">—</td></tr>
 <tr><td nowrap><code>[OGOHLANTIRISH]</code></td><td width="62%">Saqlash, disk yoki harorat muammosi: matnida sababi va yechimi yoziladi</td><td width="38%">bo'lmasligi</td></tr>
 </table>
 
@@ -397,7 +413,8 @@ chess_ai/
 ├── network.py        # Transformer tarmoq, ONNX eksport
 ├── inference.py      # PyTorch / ONNX baholovchilar
 ├── selfplay.py       # uzluksiz self-play (Rust o'rmoni + GPU partiyalari)
-├── teacher.py        # Lichess eval DB → ustoz darslari
+├── teacher.py        # Lichess eval DB → ustoz darslari (Parquet)
+├── lessons.py        # darsliklar oqimi: Hugging Face / papka → aralashtirish buferi
 ├── actors.py         # ko'p mashinali o'yinchi (aktyor)
 ├── evaluate.py       # Stockfish zinapoyasi, Elo, endshpil imtihoni
 ├── play.py           # UCI dvigatel
@@ -406,7 +423,6 @@ chess_ai/
 │   ├── duel.py       # ikki model o'yini
 │   ├── ema.py        # yakuniy (EMA) og'irliklarni ajratish
 │   ├── av_eval.py    # ChessBench'da yurish aniqligi
-│   ├── hf_dataset.py # darsliklar ↔ Hugging Face (Parquet)
 │   └── run.py        # istalgan xizmatda: sozlash, zaxira, davom etish, o'lchov
 ├── data/openings.txt # o'lchov uchun muvozanatli debyutlar
 ├── rust_engine/      # Rust dvigatel (PyO3 modul: chess_engine_rs)
@@ -506,24 +522,23 @@ files.upload()
 !cd rust_engine && PATH=$HOME/.cargo/bin:$PATH PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1 maturin build --release -o dist
 !pip install -q rust_engine/dist/chess_engine_rs-*.whl
 
-!python -m pytest -q tests/test_teacher_phase.py tests/test_run.py
+!python -m pytest -q tests/test_lessons.py tests/test_teacher_phase.py tests/test_run.py
 !python -c "import chess_engine_rs; print('Rust dvigatel OK')"
 
 !cp /content/drive/MyDrive/chess_ckpt/tb4.bin.zst /content/ 2>/dev/null || true
 
-# 1-bosqich: ustozdan o'rganish (darslik qismlari, har biriga soat)
+# 1-bosqich: ustozdan o'rganish (darslar Hugging Face'dan oqim bilan)
 !python tools/run.py ustoz \
---backup /content/drive/MyDrive/chess_ckpt/ustoz --tablebase /content/tb4.bin -- \
+--backup /content/drive/MyDrive/chess_ckpt/ustoz --tablebase /content/tb4.bin --hours 5.5 -- \
 --n-layers 6 --d-model 256 --n-heads 8 --teacher-frac 1 \
 --batch-size 1024 --lr 3e-4 \
---dataset /content/drive/MyDrive/CHESS_DATASET \
---teacher-plan part-02:2 part-03:2 part-04:1.5
+--lessons mr-ikromov/chess-stockfish-lessons
 
 # 2-bosqich: self-play (1-bosqich modelidan davom etadi)
 !python tools/run.py selfplay \
 --backup /content/drive/MyDrive/chess_ckpt/selfplay --tablebase /content/tb4.bin --hours 10 -- \
 --n-layers 6 --d-model 256 --n-heads 8 --init /content/drive/MyDrive/chess_ckpt/ustoz/final.pt \
---teacher-dir /content/drive/MyDrive/CHESS_DATASET/part-05 --teacher-frac 0 --teacher-mix 0.3 \
+--lessons mr-ikromov/chess-stockfish-lessons --seed 1 --teacher-frac 0 --teacher-mix 0.3 \
 --sims 300 --sims-final 600
 ```
 
@@ -531,10 +546,10 @@ files.upload()
 <tr><th nowrap>Qism</th><th width="100%">Tushuntirish</th></tr>
 <tr><td nowrap><code>files.upload()</code></td><td width="100%">Oyna ochiladi: <code>chess_ai.zip</code> ni tanlang</td></tr>
 <tr><td nowrap>Rust qurish</td><td width="100%">Dvigatel Colab'da kompilyatsiya qilinadi (~3–5 daqiqa)</td></tr>
-<tr><td nowrap>Testlar</td><td width="100%">Darslik navbati va zaxira/davom etish testlari (~1 daqiqa). Xato bo'lsa, treningni boshlamang</td></tr>
+<tr><td nowrap>Testlar</td><td width="100%">Darslik oqimi va zaxira/davom etish testlari (~1 daqiqa). Xato bo'lsa, treningni boshlamang</td></tr>
 <tr><td nowrap><code>tb4.bin.zst</code></td><td width="100%">Drive'da bo'lsa ochiladi, bo'lmasa tablebase o'zi yaratiladi (~15–25 daqiqa)</td></tr>
-<tr><td nowrap><b>1-bosqich</b></td><td width="100%">Faqat ustoz darslari. <code>--teacher-plan</code>: qaysi qism necha soat. Natija: <code>chess_ckpt/ustoz/final.pt</code></td></tr>
-<tr><td nowrap><b>2-bosqich</b></td><td width="100%">Self-play: 1-bosqich modelidan boshlanadi, yangi qism darslari 30% dan 0 gacha kamayib boradi</td></tr>
+<tr><td nowrap><b>1-bosqich</b></td><td width="100%">Faqat ustoz darslari, Hugging Face'dan oqim bilan (Drive'da dataset kerak emas). Natija: <code>chess_ckpt/ustoz/final.pt</code></td></tr>
+<tr><td nowrap><b>2-bosqich</b></td><td width="100%">Self-play: 1-bosqich modelidan boshlanadi, darslar ulushi 30% dan 0 gacha kamayib boradi (<code>--seed 1</code>: fayllar boshqa tartibda)</td></tr>
 <tr><td nowrap>Kuzatish</td><td width="100%">Katakda <code>[USTOZ] iter=…</code> qatorlari chiqadi (<a href="#jurnalni-oqish">Jurnalni o'qish</a>). Har 10 daqiqada Drive'ga zaxira</td></tr>
 <tr><td nowrap>Uzilsa</td><td width="100%">Hammasini qayta ishga tushiring: tugagan bosqich darrov o'tadi, to'xtagani Drive'dagi zaxiradan davom etadi</td></tr>
 </table>

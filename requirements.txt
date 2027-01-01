@@ -2,6 +2,7 @@ numpy
 torch
 psutil
 pyarrow
+huggingface_hub
 
 maturin
 

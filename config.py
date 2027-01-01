@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import torch
 import argparse
 
@@ -56,12 +55,12 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--value-blend-warmup", type=int, default=20, help="Shu iteratsiyada --value-blend 1.0 dan maqsadga tushadi (0 = ramp yo'q)")
     g.add_argument("--value-blend", type=float, default=0.7, help="Qiymat maqsadi: blend*z + (1-blend)*Q. 1.0 = faqat natija")
     g.add_argument("--mlh-weight", type=float, default=0.1, help="Moves-left boshi yo'qotish og'irligi. 0 = o'chirilgan")
-    g.add_argument("--teacher-frac", type=float, default=1.0, help="Budjetning shu qismida model faqat ustozdan o'rganadi (teacher.py). " "Ustoz darslari bo'lmasa ta'siri yo'q")
+    g.add_argument("--teacher-frac", type=float, default=1.0, help="Budjetning shu qismida model faqat ustozdan o'rganadi (--lessons). " "Ustoz darslari bo'lmasa ta'siri yo'q")
     g.add_argument("--teacher-mix", type=float, default=0.5, help="--teacher-frac dan keyingi davrda partiyadagi ustoz ulushi " "boshlanishi; budjet oxirida 0 gacha chiziqli tushadi " "(0 = ustoz faqat --teacher-frac davrida)")
-    g.add_argument("--teacher-positions", type=int, default=30_000_000, help="Xotiradagi eng ko'p ustoz darsi (har biri ~60 bayt)")
-    g.add_argument("--teacher-dir", default=None, metavar="PAPKA", help="Ustoz darslari shu papkadan o'qiladi (masalan CHESS_DATASET/part-02, ichida " "valid/ bilan). Faqat o'qiladi, checkpoint zaxirasiga nusxalanmaydi")
-    g.add_argument("--dataset", default=None, metavar="PAPKA", help="--teacher-plan dagi qismlar shu papka ichidan olinadi")
-    g.add_argument("--teacher-plan", nargs="+", default=None, metavar="QISM:SOAT", help="Darslik qismlari navbati: part-02:2 part-03:2 = 2 soat part-02, keyin 2 soat " "part-03. Jami vaqt (--hours) shundan olinadi. Navbatdagi qism hali yo'q " "bo'lsa, joriysi davom etadi va har iteratsiyada qayta tekshiriladi")
+    g.add_argument("--lessons", default=None, metavar="MANBA", help="Ustoz darslari: Hugging Face dataseti (egasi/nomi, masalan " "mr-ikromov/chess-stockfish-lessons) yoki shu tuzilishdagi papka (data/train, " "data/validation). Darslar oqim bilan o'qiladi, diskka yuklanmaydi")
+    g.add_argument("--lessons-files", default="*.parquet", metavar="ANDOZA", help="data/train ichidan olinadigan fayllar, masalan 'part-1[34]-*.parquet'. " "Fayllar har aylanada --seed bo'yicha aralashtiriladi")
+    g.add_argument("--lesson-reuse", type=float, default=1.0, help="Har ustoz darsidan o'rtacha necha marta o'rganiladi; oqim shunga qarab o'qiladi")
+    g.add_argument("--teacher-positions", type=int, default=2_000_000, help="Aralashtirish buferi: xotirada turadigan ustoz darslari (har biri ~60 bayt)")
     g.add_argument("--av-files", nargs="*", default=[], metavar="BAG", help="ChessBench action-value fayllari (.bag yoki .bag.zst). Har sessiyada " "shu fayllardan o'qiladi, checkpoint zaxirasiga yozilmaydi")
     g.add_argument("--av-frac", type=float, default=0.0, help="Partiyaning shu ulushi ChessBench yozuvlari: ular faqat yurish bahosi " "boshini o'qitadi (0 = o'chiq, bosh ham qo'shilmaydi)")
     g.add_argument("--av-positions", type=int, default=20_000_000, help="Xotiradagi eng ko'p ChessBench yozuvi (har biri ~66 bayt)")
@@ -99,26 +98,6 @@ def resolve_precision(precision: str, device: str) -> tuple[bool, torch.dtype]:
 def parse_args():
     return build_parser().parse_args()
 
-def teacher_stages(args) -> list[tuple[str, float]]:
-    if args.teacher_plan and args.teacher_dir:
-        raise SystemExit("--teacher-dir va --teacher-plan birga berilmaydi: bittasini tanlang")
-    if not args.teacher_plan:
-        return [(args.teacher_dir, float("inf"))] if args.teacher_dir else []
-    stages, end = [], 0.0
-    for item in args.teacher_plan:
-        name, _, hours = item.rpartition(":")
-        try:
-            h = float(hours)
-        except ValueError:
-            h = 0.0
-        if not name or not h > 0:
-            raise SystemExit(f"--teacher-plan: '{item}' QISM:SOAT ko'rinishida bo'lsin " f"(masalan part-02:2)")
-        end += h
-        path = name if os.path.isabs(name) or not args.dataset else os.path.join(args.dataset, name)
-        stages.append((path, end))
-    args.hours = end
-    return stages
-
 def validate_args(args, is_main: bool) -> None:
     if args.n_layers < 1:
         raise SystemExit(f"--n-layers kamida 1 bo'lishi kerak (berildi: {args.n_layers})")
@@ -128,9 +107,8 @@ def validate_args(args, is_main: bool) -> None:
         raise SystemExit(f"--ema-decay 0..1 oralig'ida bo'lishi kerak (berildi: {args.ema_decay})")
     if not args.replay_ratio > 0:
         raise SystemExit(f"--replay-ratio musbat bo'lishi kerak (berildi: {args.replay_ratio})")
-    args.teacher_stages = teacher_stages(args)
-    if args.teacher_stages and not os.path.isdir(os.path.join(args.teacher_stages[0][0], "valid")):
-        raise SystemExit(f"{args.teacher_stages[0][0]}/valid topilmadi (darslik qismi emas)")
+    if not args.lesson_reuse > 0:
+        raise SystemExit(f"--lesson-reuse musbat bo'lishi kerak (berildi: {args.lesson_reuse})")
     if not args.data_disk_gb > 0:
         raise SystemExit(f"--data-disk-gb musbat bo'lishi kerak (berildi: {args.data_disk_gb})")
     if args.d_model < 1:

@@ -9,8 +9,8 @@ import pytest
 import teacher
 import threading
 import http.server
-from records import records
 import chess_engine_rs as rs
+from records import load_lessons, records
 
 SAMPLE = os.path.join(os.path.dirname(__file__), "data", "lichess_sample.jsonl.zst")
 
@@ -80,33 +80,32 @@ def test_lessons_match_the_file(rows):
         checked += 1
     assert checked == len(lessons) and castled > 0
 
-def stored(d: str) -> list[str]:
-    r = rs.Replay(1, teacher=100_000)
-    r.load(d)
-    return [x.fen for x in records(r, "teacher")]
+def stored(out: str, part: str) -> list[str]:
+    replay = load_lessons(rs.Replay(1, teacher=100_000), os.path.join(out, "data", part))
+    return [x.fen for x in records(replay, "teacher")]
 
 def test_prepare_holds_out_validation(tmp_path):
     want = [r.fen for r in all_lessons()[0]]
     out = str(tmp_path / "d")
-    n = teacher.prepare(SAMPLE, out, 10**9, valid=100, chunk=300)
-    assert n == len(want) - 100 == rs.count_records(out)["teacher"]
-    assert stored(os.path.join(out, "valid")) == want[:100]
-    assert stored(out) == want[100:]
+    n = teacher.prepare(SAMPLE, out, 10**9, valid=100, rows=300)
+    assert n == len(want) - 100
+    assert stored(out, "validation") == want[:100]
+    assert stored(out, "train") == want[100:]
 
 def test_prepare_resumes_without_rereading_the_start(tmp_path, monkeypatch):
     want = [r.fen for r in all_lessons()[0]]
     out, asked = str(tmp_path / "d"), []
     real = teacher._open
     monkeypatch.setattr(teacher, "_open", lambda s, at: asked.append(at) or real(s, at))
-    first = teacher.prepare(SAMPLE, out, 700, valid=100, chunk=300)
+    first = teacher.prepare(SAMPLE, out, 700, valid=100, rows=300)
     assert 700 <= first < 1200
-    assert teacher.prepare(SAMPLE, out, 700, valid=100, chunk=300) == first and len(asked) == 1
-    total = teacher.prepare(SAMPLE, out, 10**9, valid=100, chunk=300)
+    assert teacher.prepare(SAMPLE, out, 700, valid=100, rows=300) == first and len(asked) == 1
+    total = teacher.prepare(SAMPLE, out, 10**9, valid=100, rows=300)
     assert asked[1] > 0, "fayl boshidan qayta o'qildi"
-    got = stored(out)
+    got = stored(out, "train")
     assert len(got) == total and len(set(got)) == len(set(want[100:]) & set(got))
     assert total >= len(want) - 101, "davom etganda bo'lak chegarasidagi bitta qatordan ko'p yo'qoldi"
-    assert stored(os.path.join(out, "valid")) == want[:100]
+    assert stored(out, "validation") == want[:100]
 
 def test_download_survives_broken_connections(monkeypatch):
     with open(SAMPLE, "rb") as f:

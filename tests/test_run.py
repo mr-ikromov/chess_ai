@@ -21,14 +21,15 @@ def read(path) -> bytes:
     with open(path, "rb") as f:
         return f.read()
 
-def test_sync_keeps_the_previous_copy_and_never_the_lessons(tmp_path):
+def test_sync_keeps_the_previous_copy_and_the_lesson_position(tmp_path):
     work, backup = str(tmp_path / "ish"), str(tmp_path / "zaxira")
     ckpt(work, b"birinchi")
     put(os.path.join(work, "data", "0000000001-r0-selfplay.chunk"), b"o'yin")
-    put(os.path.join(work, "data", "0000000002-r0-teacher.chunk"), b"dars")
-    put(os.path.join(work, "data", "valid", "0000000001-r0-teacher.chunk"), b"sinov")
+    put(os.path.join(work, "data", "0000000002-r0-selfplay.chunk.tmp"), b"yarim")
+    put(os.path.join(work, "darslik-0.json"), b'{"jami": 5}')
     assert run.sync(work, backup, "t")
     assert read(os.path.join(backup, "latest.pt")) == b"birinchi"
+    assert read(os.path.join(backup, "darslik-0.json")) == b'{"jami": 5}'
     assert sorted(os.listdir(os.path.join(backup, "data"))) == ["0000000001-r0-selfplay.chunk"]
     ckpt(work, b"ikkinchi")
     os.remove(os.path.join(work, "data", "0000000001-r0-selfplay.chunk"))
@@ -45,10 +46,12 @@ def test_restore_brings_back_everything_sync_wrote(tmp_path):
     assert not run.restore(work, backup, "t")
     ckpt(work, b"holat")
     put(os.path.join(work, "data", "0000000001-r0-selfplay.chunk"), b"o'yin")
+    put(os.path.join(work, "darslik-1.json"), b'{"jami": 7}')
     run.sync(work, backup, "t")
     fresh = str(tmp_path / "yangi")
     assert run.restore(fresh, backup, "t")
     assert read(os.path.join(fresh, "latest.pt")) == b"holat"
+    assert read(os.path.join(fresh, "darslik-1.json")) == b'{"jami": 7}'
     assert read(os.path.join(fresh, "data", "0000000001-r0-selfplay.chunk")) == b"o'yin"
 
 def test_restore_never_overwrites_a_newer_local_state_and_keeps_the_log(tmp_path):

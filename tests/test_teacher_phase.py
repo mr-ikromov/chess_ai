@@ -3,10 +3,12 @@ from __future__ import annotations
 import os
 import re
 import sys
+import json
 import torch
 import train
 import config
 import pytest
+import lessons
 import teacher
 import schedules
 import checkpoint
@@ -14,6 +16,7 @@ import subprocess
 import numpy as np
 from network import ChessNet
 import chess_engine_rs as rs
+from records import load_lessons
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SAMPLE = os.path.join(ROOT, "tests", "data", "lichess_sample.jsonl.zst")
@@ -35,11 +38,13 @@ def test_selfplay_window_grows_slower_than_the_data(total, want):
 def test_default_run_learns_only_from_the_teacher():
     assert make_args().teacher_frac == 1.0
 
+def lesson_dir(tmp_path, positions: int = 2000, valid: int = 500) -> str:
+    out = str(tmp_path / "d")
+    teacher.prepare(SAMPLE, out, positions, valid=valid, rows=1000)
+    return out
+
 def teacher_replay(tmp_path) -> rs.Replay:
-    teacher.prepare(SAMPLE, str(tmp_path / "d"), 2000, valid=500)
-    r = rs.Replay(1000, teacher=5000)
-    r.load(str(tmp_path / "d"))
-    return r
+    return load_lessons(rs.Replay(1000, teacher=5000), os.path.join(lesson_dir(tmp_path), "data", "train"))
 
 def make_args(**kw):
     args = config.build_parser().parse_args([])
@@ -70,8 +75,7 @@ def test_value_target_of_teacher_rows_ignores_the_outcome(monkeypatch, tmp_path)
 
 def test_validate_sees_learning(tmp_path):
     r = teacher_replay(tmp_path)
-    valid = rs.Replay(1, teacher=500)
-    valid.load(str(tmp_path / "d" / "valid"))
+    valid = lessons.validation(str(tmp_path / "d"))
     torch.manual_seed(0)
     net = ChessNet(d_model=64, n_layers=2, n_heads=4)
     opt = torch.optim.AdamW(net.parameters(), lr=1e-3)
@@ -85,18 +89,23 @@ def test_validate_sees_learning(tmp_path):
     assert check(r)["policy"] < 0.97 * before_seen["policy"]
     assert net.training
 
+def progress(ck) -> dict:
+    with open(ck / "darslik-0.json", encoding="utf-8") as f:
+        return json.load(f)
+
 def test_train_runs_teacher_then_selfplay_and_resumes(tmp_path):
     ck = tmp_path / "ck"
-    n = teacher.prepare(SAMPLE, str(ck / "data"), 1500, valid=300)
+    folder = lesson_dir(tmp_path, 1500, 300)
     base = [sys.executable, "train.py", "--ckpt-dir", str(ck), "--device", "cpu", "--d-model", "32",
             "--n-layers", "1", "--n-heads", "4", "--batch-size", "32", "--teacher-steps", "3",
             "--games-per-iter", "2", "--parallel", "2", "--sims", "4", "--sims-final", "4",
-            "--fast-sims", "2", "--min-buffer", "10",
+            "--fast-sims", "2", "--min-buffer", "10", "--lessons", folder, "--teacher-positions", "400",
             "--teacher-frac", "0.5", "--hours", "10", "--iterations", "4", "--log-dir", "none",
             "--no-compile"]
     first = subprocess.run([*base, "--session-hours", "0.0000001"], cwd=ROOT, capture_output=True,
                            text=True, timeout=600)
     assert first.returncode == 0, first.stdout + first.stderr
+    assert progress(ck)["jami"] == 400 + 3 * 32
     out = subprocess.run(base, cwd=ROOT, capture_output=True, text=True, timeout=600)
     assert out.returncode == 0, out.stdout + out.stderr
     assert "Resume:" in out.stdout
@@ -106,34 +115,39 @@ def test_train_runs_teacher_then_selfplay_and_resumes(tmp_path):
     assert re.findall(r"ustoz_steps=(\d+)", text) == ["2", "1"]
     assert re.findall(r"ustoz_ulush=([\d.]+)", text) == ["0.50", "0.25"]
     assert "sinov_yurish=" in text
+    assert progress(ck)["jami"] > 2 * 400 + 3 * 32 * 2
     assert checkpoint.load_ckpt(str(ck / "best.pt"))["meta"]["iter"] == 4
     assert checkpoint.load_ckpt(str(ck / "latest.pt"))["meta"]["iter"] == 4
-    assert rs.count_records(str(ck / "data"))["teacher"] == n, "ustoz darslari o'zgardi"
+    assert rs.count_records(str(ck / "data"))["teacher"] == 0, "ustoz darslari zaxiraga yozildi"
     assert "Stockfish" not in text and "solishtirish:" not in text
 
-def test_train_reads_lessons_from_a_separate_folder_without_copying(tmp_path):
-    lessons = tmp_path / "qism_01"
-    n = teacher.prepare(SAMPLE, str(lessons), 1500, valid=300)
-    before = sorted(os.listdir(lessons))
+def test_teacher_run_reads_the_stream_and_leaves_the_folder_alone(tmp_path):
+    folder = lesson_dir(tmp_path, 1500, 300)
+    before = {f: os.path.getmtime(os.path.join(folder, "data", "train", f)) for f in os.listdir(os.path.join(folder, "data", "train"))}
     ck = tmp_path / "ck"
-    cmd = [sys.executable, "train.py", "--ckpt-dir", str(ck), "--teacher-dir", str(lessons),
+    cmd = [sys.executable, "train.py", "--ckpt-dir", str(ck), "--lessons", folder, "--teacher-positions", "500",
            "--device", "cpu", "--d-model", "32", "--n-layers", "1", "--n-heads", "4",
            "--batch-size", "32", "--teacher-steps", "3", "--teacher-frac", "1", "--hours", "10",
-           "--iterations", "2", "--log-dir", "none", "--no-compile"]
-    out = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=600)
+           "--log-dir", "none", "--no-compile"]
+    out = subprocess.run([*cmd, "--iterations", "1"], cwd=ROOT, capture_output=True, text=True, timeout=600)
     assert out.returncode == 0, out.stdout + out.stderr
-    assert re.search(rf"Pozitsiyalar yuklandi: \w+ {n:,}", out.stdout), out.stdout
-    assert re.findall(r"\[USTOZ\] iter=(\d)", out.stdout) == ["1", "2"]
-    assert "sinov_yurish=" in out.stdout, "valid/ darslik papkasidan o'qilmadi"
+    assert "Darsliklar:" in out.stdout and "bufer 500 dars" in out.stdout, out.stdout
+    assert re.findall(r"\[USTOZ\] iter=(\d)", out.stdout) == ["1"]
+    assert "sinov_yurish=" in out.stdout, "validation o'qilmadi"
+    assert progress(ck)["jami"] == 500 + 3 * 32
+    again = subprocess.run([*cmd, "--iterations", "2"], cwd=ROOT, capture_output=True, text=True, timeout=600)
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert progress(ck)["jami"] == 2 * (500 + 3 * 32)
     assert rs.count_records(str(ck / "data"))["teacher"] == 0, "darslar zaxiraga nusxalandi"
-    assert sorted(os.listdir(lessons)) == before, "darslik papkasi o'zgardi"
+    assert {f: os.path.getmtime(os.path.join(folder, "data", "train", f)) for f in before} == before
 
-def test_teacher_dir_must_be_a_lesson_part(tmp_path):
-    cmd = [sys.executable, "train.py", "--ckpt-dir", str(tmp_path / "ck"),
-           "--teacher-dir", str(tmp_path), "--device", "cpu", "--iterations", "1", "--no-compile"]
-    out = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=600)
-    assert out.returncode != 0
-    assert "valid topilmadi" in out.stdout + out.stderr
+def test_lessons_must_be_a_folder_or_a_dataset(tmp_path):
+    for source, message in ((str(tmp_path / "yoq"), "darslik papkasi ham"), (str(tmp_path), "darslik fayli qolmadi")):
+        cmd = [sys.executable, "train.py", "--ckpt-dir", str(tmp_path / "ck"), "--lessons", source,
+               "--device", "cpu", "--iterations", "1", "--no-compile"]
+        out = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=600)
+        assert out.returncode != 0
+        assert message in out.stdout + out.stderr
 
 def test_init_starts_a_fresh_run_from_given_weights(tmp_path):
     src = ChessNet(d_model=32, n_layers=1, n_heads=4)
@@ -165,70 +179,3 @@ def test_init_starts_a_fresh_run_from_given_weights(tmp_path):
 ])
 def test_endgame_temperature_schedule(start, final, progress, want):
     assert schedules.temp_endgame_at(start, final, progress) == pytest.approx(want)
-
-def part(tmp_path, name, n, manifest_extra=0):
-    d = tmp_path / "CHESS_DATASET" / name
-    have = teacher.prepare(SAMPLE, str(d), n, valid=200, chunk=300)
-    files = sum(f.endswith(".chunk") for f in os.listdir(d))
-    (d / "soni.json").write_text(f'{{"dars": {have}, "fayllar": {files + manifest_extra}}}')
-    return have
-
-def plan_cmd(tmp_path, *plan, extra=()):
-    return [sys.executable, "train.py", "--ckpt-dir", str(tmp_path / "ck"),
-            "--dataset", str(tmp_path / "CHESS_DATASET"), "--teacher-plan", *plan,
-            "--device", "cpu", "--d-model", "32", "--n-layers", "1", "--n-heads", "4",
-            "--batch-size", "32", "--teacher-steps", "2", "--teacher-frac", "1",
-            "--log-dir", "none", "--no-compile", *extra]
-
-def test_teacher_plan_sets_hours_and_paths(tmp_path):
-    (tmp_path / "q2" / "valid").mkdir(parents=True)
-    args = make_args(dataset=str(tmp_path), teacher_plan=["q2:2", "q3:1.5"])
-    config.validate_args(args, is_main=False)
-    assert args.hours == 3.5
-    assert args.teacher_stages == [(str(tmp_path / "q2"), 2.0), (str(tmp_path / "q3"), 3.5)]
-    for bad in (["q2"], ["q2:0"], ["q2:x"], [":2"]):
-        with pytest.raises(SystemExit, match="QISM:SOAT"):
-            config.validate_args(make_args(dataset=str(tmp_path), teacher_plan=bad), is_main=False)
-    with pytest.raises(SystemExit, match="birga berilmaydi"):
-        config.validate_args(make_args(teacher_dir=str(tmp_path / "q2"), teacher_plan=["q2:1"]),
-                             is_main=False)
-
-@pytest.mark.parametrize(("hours", "want"), [(0.0, 0), (1.99, 0), (2.0, 1), (3.4, 1), (9.0, 1)])
-def test_stage_at(hours, want):
-    assert schedules.stage_at([2.0, 3.5], hours) == want
-
-def test_lessons_ready_waits_for_every_chunk(tmp_path):
-    part(tmp_path, "q", 700)
-    d = str(tmp_path / "CHESS_DATASET" / "q")
-    assert train.lessons_ready(d, need_count=True)
-    (tmp_path / "CHESS_DATASET" / "q" / "soni.json").write_text('{"dars": 1, "fayllar": 99}')
-    assert not train.lessons_ready(d, need_count=True)
-    os.remove(os.path.join(d, "soni.json"))
-    assert not train.lessons_ready(d, need_count=True)
-    assert train.lessons_ready(d, need_count=False)
-
-def test_plan_switches_parts_on_time_and_resumes_on_the_right_one(tmp_path):
-    n_a, n_b = part(tmp_path, "qism_02", 1500), part(tmp_path, "qism_03", 700)
-    cmd = plan_cmd(tmp_path, "qism_02:0.00002", "qism_03:1")
-    first = subprocess.run([*cmd, "--iterations", "3"], cwd=ROOT, capture_output=True, text=True,
-                           timeout=600)
-    assert first.returncode == 0, first.stdout + first.stderr
-    assert re.search(rf"Pozitsiyalar yuklandi: \w+ {n_a:,}", first.stdout), first.stdout
-    assert f"Darslik almashdi: qism_03, {n_b:,} dars" in first.stdout
-    assert rs.count_records(str(tmp_path / "ck" / "data"))["teacher"] == 0
-    again = subprocess.run([*cmd, "--iterations", "4"], cwd=ROOT, capture_output=True, text=True,
-                           timeout=600)
-    assert again.returncode == 0, again.stdout + again.stderr
-    assert "Resume:" in again.stdout
-    assert re.search(rf"Pozitsiyalar yuklandi: \w+ {n_b:,}", again.stdout), again.stdout
-    assert "Darslik almashdi" not in again.stdout
-
-def test_plan_keeps_the_current_part_while_the_next_one_is_still_uploading(tmp_path):
-    n_a = part(tmp_path, "qism_02", 1500)
-    part(tmp_path, "qism_03", 700, manifest_extra=5)
-    out = subprocess.run([*plan_cmd(tmp_path, "qism_02:0.00002", "qism_03:1"), "--iterations", "3"],
-                         cwd=ROOT, capture_output=True, text=True, timeout=600)
-    assert out.returncode == 0, out.stdout + out.stderr
-    assert out.stdout.count("qism_03 hali to'liq emas") == 1
-    assert "Darslik almashdi" not in out.stdout
-    assert re.search(rf"ustozdan o'rganish, {n_a:,} dars", out.stdout.split("to'liq emas")[-1])

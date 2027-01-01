@@ -35,9 +35,3 @@ def selfplay_window(total: int, cap: int, floor: int) -> int:
     c, alpha, beta = 250_000, 0.75, 0.4
     window = c * (1.0 + beta * ((max(total, 1) / c) ** alpha - 1.0) / alpha)
     return int(min(cap, max(floor, window)))
-
-def stage_at(ends: list[float], hours: float) -> int:
-    for i, end in enumerate(ends):
-        if hours < end:
-            return i
-    return len(ends) - 1

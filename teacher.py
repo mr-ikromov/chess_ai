@@ -3,8 +3,8 @@ from __future__ import annotations
 import os
 import json
 import time
-import shutil
 import struct
+import lessons
 import argparse
 import contextlib
 import http.client
@@ -14,8 +14,9 @@ import chess_engine_rs as rs
 from collections.abc import Iterator
 
 URL = "https://database.lichess.org/lichess_db_eval.jsonl.zst"
-CHUNK = 1_000_000
 VALID = 20_000
+PART_FILES = 30
+FILE_ROWS = 1_000_000
 RETRIES = 8
 STATE = "ustoz.json"
 
@@ -62,56 +63,67 @@ def read_frames(source: str, at: int = 0) -> Iterator[tuple[int, bytes]]:
                 raise SystemExit(f"Ustoz fayli o'qilmadi: {e}") from e
             time.sleep(min(2.0**fails, 60.0))
 
-def prepare(source: str, out: str, positions: int, valid: int = VALID, chunk: int = CHUNK) -> int:
-    have = rs.count_records(out)["teacher"]
-    if have >= positions:
-        return have
-    valid_dir, state = os.path.join(out, "valid"), os.path.join(out, STATE)
-    at, held = 0, None
+def part_name(seq: int) -> str:
+    return f"part-{(seq - 1) // PART_FILES + 1:02d}-{seq:04d}.parquet"
+
+def prepare(source: str, out: str, positions: int, valid: int = VALID, rows: int = FILE_ROWS) -> int:
+    train_dir, valid_dir = os.path.join(out, "data", "train"), os.path.join(out, "data", "validation")
+    state = os.path.join(out, STATE)
+    at = have = seq = 0
+    held = rs.Replay(1, teacher=valid)
     if os.path.exists(state):
         with open(state, encoding="utf-8") as f:
-            at = json.load(f)["bayt"]
-    else:
-        shutil.rmtree(valid_dir, ignore_errors=True)
-        held = rs.Replay(1, teacher=valid)
-    store = rs.Replay(1, teacher=2 * chunk + 1_000_000)
-    store.load(out)
+            saved = json.load(f)
+        at, have, seq, held = saved["bayt"], saved["dars"], saved["fayllar"], None
+    if have >= positions:
+        return have
+    os.makedirs(train_dir, exist_ok=True)
+    os.makedirs(valid_dir, exist_ok=True)
+    cap = 2 * rows + 1_000_000
+    store = rs.Replay(1, teacher=cap)
     stream = rs.EvalStream()
-    new = bad = 0
-    last = 0.0
+    bad, last = 0, 0.0
+    def hold() -> None:
+        nonlocal held
+        if held is not None and held.size("teacher"):
+            lessons.write_lessons(held, os.path.join(valid_dir, "validation.parquet"))
+        held = None
     def save() -> None:
-        nonlocal have, new
+        nonlocal have, seq
+        hold()
+        seq += 1
+        lessons.write_lessons(store, os.path.join(train_dir, part_name(seq)))
+        have += store.size("teacher")
+        store.set_capacity("teacher", 0)
+        store.set_capacity("teacher", cap)
         with open(state + ".tmp", "w", encoding="utf-8") as f:
-            json.dump({"bayt": at}, f)
+            json.dump({"bayt": at, "dars": have, "fayllar": seq}, f)
         os.replace(state + ".tmp", state)
-        store.save(out)
-        have, new = have + new, 0
-    os.makedirs(out, exist_ok=True)
     for frame_end, data in read_frames(source, at):
         at = frame_end
         bad += stream.feed(data)
         if held is not None:
             held.push_teacher(stream, valid - held.size("teacher"))
             if held.size("teacher") == valid:
-                held.save(valid_dir)
-                held = None
-        new += store.push_teacher(stream, len(stream))
-        done = have + new >= positions
-        if new >= chunk or done:
+                hold()
+        store.push_teacher(stream, len(stream))
+        done = have + store.size("teacher") >= positions
+        if store.size("teacher") >= rows or (done and store.size("teacher")):
             save()
         if time.time() - last > 10 or done:
             last = time.time()
-            print(f"Ustoz: {have + new:,}/{positions:,} dars | yaroqsiz {bad:,}", flush=True)
+            print(f"Ustoz: {have + store.size('teacher'):,}/{positions:,} dars | yaroqsiz {bad:,}", flush=True)
         if done:
             break
-    if new:
+    if store.size("teacher"):
         save()
+    hold()
     return have
 
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--positions", type=int, default=30_000_000)
-    p.add_argument("--out", default="checkpoints/data")
+    p.add_argument("--out", default="CHESS_DATASET", help="Hugging Face tuzilishidagi papka: data/train va data/validation")
     p.add_argument("--source", default=URL, help="havola yoki diskdagi fayl (Lichess formatida)")
     args = p.parse_args()
     if args.positions < 1:

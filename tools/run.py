@@ -97,7 +97,10 @@ def digest(path: str) -> str:
     return h.hexdigest()
 
 def keep_data(name: str) -> bool:
-    return "teacher" not in name and name != "valid" and not name.endswith(".tmp")
+    return not name.endswith(".tmp")
+
+def lesson_states(folder: str) -> list[str]:
+    return sorted(glob.glob(os.path.join(folder, "darslik-*.json")))
 
 def restore(work: str, backup: str, name: str) -> bool:
     if not backup or not os.path.exists(os.path.join(backup, "latest.pt")):
@@ -108,6 +111,8 @@ def restore(work: str, backup: str, name: str) -> bool:
     for f in CKPT_FILES + PREV_FILES:
         if os.path.exists(os.path.join(backup, f)):
             shutil.copy2(os.path.join(backup, f), os.path.join(work, f))
+    for f in lesson_states(backup):
+        shutil.copy2(f, work)
     src = os.path.join(backup, "data")
     for f in os.listdir(src) if os.path.isdir(src) else []:
         if os.path.isfile(os.path.join(src, f)):
@@ -140,6 +145,8 @@ def sync(work: str, backup: str, name: str) -> bool:
     for f in ("best.pt", "best.pt.sha256"):
         if os.path.exists(os.path.join(work, f)):
             shutil.copy2(os.path.join(work, f), os.path.join(backup, f))
+    for f in lesson_states(work):
+        shutil.copy2(f, backup)
     have = {f for f in os.listdir(os.path.join(work, "data")) if keep_data(f)} if os.path.isdir(os.path.join(work, "data")) else set()
     for f in have:
         src, dst = os.path.join(work, "data", f), os.path.join(backup, "data", f)
@@ -229,10 +236,9 @@ def main() -> None:
     p.add_argument("--backup", default=None, metavar="PAPKA",
                    help="doimiy saqlanadigan papka (Drive, /kaggle/working, network volume, server diski)")
     p.add_argument("--work", default=None, metavar="PAPKA", help="tez lokal disk (standart: runs/NOM)")
-    p.add_argument("--hours", type=float, default=None, help="jami trening vaqti (--teacher-plan bo'lsa shart emas)")
+    p.add_argument("--hours", type=float, default=None, help="jami trening vaqti")
     p.add_argument("--sync-min", type=float, default=10.0, help="zaxiraga yozish oralig'i, daqiqa")
     p.add_argument("--tablebase", default=None, metavar="FAYL", help="yo'q bo'lsa .zst dan ochiladi yoki yaratiladi")
-    p.add_argument("--ustoz", default=None, metavar="PAPKA", help="ustoz darslarini ish papkasiga nusxalash")
     p.add_argument("--av-shards", nargs="*", default=[], metavar="ID", help="ChessBench bo'laklari: 00000 00001")
     p.add_argument("--rebuild", action="store_true", help="Rust dvigatelini qayta qurish")
     p.add_argument("--olchov", action="store_true", help="oxirida duel va Stockfish zinapoyasi")
@@ -247,9 +253,6 @@ def main() -> None:
         os.makedirs(args.backup, exist_ok=True)
     setup(args.rebuild)
     say("zaxiradan tiklandi" if restore(args.work, args.backup, args.name) else "yangi yugurish")
-    if args.ustoz and not os.path.isdir(os.path.join(args.work, "data", "valid")):
-        say(f"ustoz darslari nusxalanmoqda: {args.ustoz}")
-        shutil.copytree(args.ustoz, os.path.join(args.work, "data"), dirs_exist_ok=True)
     code = train(args, extra)
     if code:
         say(f"trening {code} kodi bilan tugadi; xuddi shu buyruq bilan davom ettiring")
